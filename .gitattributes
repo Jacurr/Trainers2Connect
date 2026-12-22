@@ -1,0 +1,7 @@
+# W repozytorium końce wierszy LF; pliki dla Windows dostają CRLF także w ZIP-ie z GitHuba
+* text=auto
+*.ps1 text eol=crlf
+*.iss text eol=crlf
+Pomoc.txt text eol=crlf
+Help.txt text eol=crlf
+*.ico binary

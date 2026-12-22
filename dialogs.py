@@ -1,0 +1,752 @@
+"""Okna dialogowe: Pomoc, logowanie (Garmin/Zwift), aplikacja API Stravy i Ustawienia."""
+
+from __future__ import annotations
+
+import json
+import platform
+import re
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from dataclasses import replace
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+from typing import TYPE_CHECKING
+import urllib.error
+import urllib.request
+
+import background
+import devices
+import i18n
+import settings as cfg
+import theme
+from strava_api import SETTINGS_URL as STRAVA_SETTINGS_URL
+from zwift_feed import FEED_MAX_DAYS
+from i18n import tr
+
+if TYPE_CHECKING:
+    from app import App
+
+FEEDBACK_FORM_URL = "https://formspree.io/f/myejnelv"  # formularz Formspree autora — zgłoszenia przychodzą mailem
+
+
+TITLE_BAR = 32       # wysokość paska tytułu okna (px przy 100%), do mieszczenia okien na ekranie
+
+
+def work_area(w: tk.Misc) -> tuple[int, int, int, int]:
+    """Obszar roboczy (bez paska zadań) monitora, na którym jest okno w: left, top, right, bottom."""
+    try:
+        import ctypes
+        from ctypes import wintypes as wt
+
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
+
+        u = ctypes.windll.user32
+        hwnd = u.GetParent(w.winfo_id()) or w.winfo_id()
+        mi = MonitorInfo()
+        mi.cbSize = ctypes.sizeof(MonitorInfo)
+        if u.GetMonitorInfoW(u.MonitorFromWindow(hwnd, 2), ctypes.byref(mi)):
+            r = mi.rcWork
+            return r.left, r.top, r.right, r.bottom
+    except Exception:  # noqa: BLE001 — poza Windows albo bez okna: cały ekran
+        pass
+    return 0, 0, w.winfo_screenwidth(), w.winfo_screenheight()
+
+
+class Dialog(tk.Toplevel):
+    def __init__(self, parent: App, title: str) -> None:
+        super().__init__(parent)
+        self.withdraw()
+        self.title(title)
+        self.resizable(False, False)
+        self.transient(parent)
+        self.configure(background=parent.ui["bg"])
+        self.sc = parent.ui["scale"]
+
+    def show(self) -> None:
+        self.update_idletasks()
+        p = self.master
+        left, top, right, bottom = work_area(p)
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight() + int(TITLE_BAR * self.sc)
+        x = p.winfo_rootx() + (p.winfo_width() - w) // 2
+        y = p.winfo_rooty() + (p.winfo_height() - h) // 3
+        x = max(left, min(x, right - w))
+        y = max(top, min(y, bottom - h))
+        self.geometry(f"+{x}+{y}")
+        self.deiconify()
+        theme.dark_title_bar(self)
+        self.grab_set()
+        self.wait_window()
+
+
+class HelpWindow(tk.Toplevel):
+    """Okno pomocy (niemodalne — można korzystać z aplikacji przy otwartej pomocy)."""
+
+    def __init__(self, parent: App) -> None:
+        if i18n.current() == "en":
+            from help_text_en import HELP_EN as HELP
+        else:
+            from help_text import HELP
+        super().__init__(parent)
+        self.transient(parent)
+        sc = parent.ui["scale"]
+        self.title(tr("Pomoc — Trainers2Connect"))
+        self.configure(background=parent.ui["bg"])
+        self.geometry(f"{int(760 * sc)}x{int(640 * sc)}")
+        self.minsize(int(480 * sc), int(320 * sc))
+        frm = ttk.Frame(self, padding=(int(18 * sc), int(14 * sc), int(18 * sc), int(14 * sc)))
+        frm.pack(fill="both", expand=True)
+        ttk.Label(frm, text=tr("Pomoc"), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(frm, text=tr("Trainers2Connect {VERSION}").format(VERSION=parent.VERSION), style="Subtitle.TLabel").pack(anchor="w")
+        ttk.Button(frm, text=tr("Zamknij"), style="Accent.TButton", command=self.destroy).pack(
+            side="bottom", anchor="e", pady=(int(12 * sc), 0))
+        body = ttk.Frame(frm)
+        body.pack(fill="both", expand=True, pady=(int(10 * sc), 0))
+        txt = tk.Text(body, wrap="word", cursor="arrow")
+        theme.style_text(txt)
+        txt.configure(font=(theme.FONT, 10), padx=int(14 * sc), pady=int(10 * sc), spacing1=2, spacing3=4)
+        sb = ttk.Scrollbar(body, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        txt.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        txt.tag_configure("h", font=(theme.FONT, 12, "bold"), foreground=theme.ACCENT,
+                          spacing1=int(14 * sc), spacing3=int(2 * sc))
+        txt.tag_configure("p", lmargin1=0, lmargin2=0)
+        ind = int(18 * sc)
+        txt.tag_configure("li", lmargin1=int(6 * sc), lmargin2=ind)
+        txt.tag_configure("sub", lmargin1=ind, lmargin2=ind)
+        for head, paras in HELP:
+            txt.insert("end", head + "\n", "h")
+            for p in paras:
+                txt.insert("end", p.lstrip("\t") + "\n", {"•": "li", "\t": "sub"}.get(p[0], "p"))
+        txt.configure(state="disabled")
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() - self.winfo_width()) // 2
+        y = parent.winfo_rooty() + int(40 * sc)
+        self.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        theme.dark_title_bar(self)
+        self.focus_set()
+
+
+class StravaAppDialog(Dialog):
+    """Client ID i Client Secret własnej aplikacji API Stravy (potrzebne do logowania przez OAuth)."""
+
+    def __init__(self, parent: App, client_id: str, client_secret: str) -> None:
+        super().__init__(parent, tr("Połączenie ze Stravą"))
+        self.result = None
+        sc = self.sc
+        frm = ttk.Frame(self, padding=int(18 * sc))
+        frm.pack(fill="both")
+        ttk.Label(frm, text=tr("Połącz ze Stravą"), style="Section.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+        steps = (
+            tr("Strava wymaga własnej, darmowej „aplikacji API” (jednorazowo):\n1. Otwórz "
+               "strava.com/settings/api (przycisk niżej) i utwórz aplikację: nazwa dowolna, np. "
+               "„Trainers2Connect”, kategoria dowolna, Website np. http://localhost, Authorization Callback "
+               "Domain: localhost.\n2. Skopiuj tutaj „Client ID” i „Client Secret”.\n3. Kliknij „Połącz” — w "
+               "przeglądarce otworzy się strona Stravy; kliknij tam „Autoryzuj”.\n\nAplikacja tylko czyta "
+               "listę Twoich aktywności (nazwy i godziny) — niczego na Stravie nie zmienia. Hasło do Stravy "
+               "wpisujesz wyłącznie na stronie Stravy."))
+        ttk.Label(frm, text=steps, style="Muted.TLabel", wraplength=int(460 * sc), justify="left").grid(
+            row=1, column=0, columnspan=3, sticky="w", pady=(4, 10))
+        ttk.Button(frm, text=tr("Otwórz strava.com/settings/api"),
+                   command=lambda: webbrowser.open(STRAVA_SETTINGS_URL)).grid(
+            row=2, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        ttk.Label(frm, text="Client ID").grid(row=3, column=0, sticky="w")
+        self.e_id = ttk.Entry(frm, width=40)
+        self.e_id.insert(0, client_id)
+        self.e_id.grid(row=3, column=1, pady=4, padx=(12, 0), sticky="w")
+        ttk.Label(frm, text="Client Secret").grid(row=4, column=0, sticky="w")
+        self.e_secret = ttk.Entry(frm, width=40, show="•")
+        self.e_secret.insert(0, client_secret)
+        self.e_secret.grid(row=4, column=1, pady=4, padx=(12, 0), sticky="w")
+        self.err = ttk.Label(frm, text="", style="Error.TLabel")
+        self.err.grid(row=5, column=0, columnspan=3, sticky="w")
+        btns = ttk.Frame(frm)
+        btns.grid(row=6, column=0, columnspan=3, pady=(12, 0), sticky="e")
+        ttk.Button(btns, text=tr("Anuluj"), command=self.destroy).pack(side="right")
+        ttk.Button(btns, text=tr("Połącz"), style="Accent.TButton", command=self._ok).pack(side="right", padx=8)
+        self.bind("<Return>", lambda e: self._ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+        (self.e_secret if client_id else self.e_id).focus_set()
+        self.show()
+
+    def _ok(self) -> None:
+        cid, secret = self.e_id.get().strip(), self.e_secret.get().strip()
+        if not cid.isdigit():
+            self.err.configure(text=tr("Client ID to liczba (np. 123456)."))
+            return
+        if len(secret) < 20:
+            self.err.configure(text=tr("Wklej cały Client Secret (40 znaków; na stronie Stravy kliknij „Pokaż”)."))
+            return
+        self.result = (cid, secret)
+        self.destroy()
+
+
+class FeedbackDialog(Dialog):
+    """„Zgłoś coś”: uwaga, błąd albo pomysł do autora. „Wyślij” wysyła zgłoszenie przez formularz Formspree
+    (trafia do autora); gdy się nie uda (brak internetu, limit), treść można skopiować i wysłać później."""
+
+    KINDS = ("Błąd", "Pomysł", "Inne")
+
+    def __init__(self, parent: App) -> None:
+        super().__init__(parent, tr("Zgłoś coś"))
+        self.app = parent
+        self._sending = False
+        sc = self.sc
+        frm = ttk.Frame(self, padding=int(18 * sc))
+        frm.pack(fill="both")
+        frm.columnconfigure(1, weight=1)
+        ttk.Label(frm, text=tr("Zgłoś coś"), style="Section.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(frm, text=tr("Znalazłeś błąd, masz pomysł albo uwagę? Napisz — zgłoszenie trafi prosto do autora "
+                               "aplikacji."), style="Muted.TLabel", wraplength=int(480 * sc),
+                  justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 10))
+        kind = ttk.Frame(frm)
+        kind.grid(row=2, column=0, columnspan=2, sticky="w")
+        self.var_kind = tk.StringVar(value=tr(self.KINDS[0]))
+        for k in self.KINDS:
+            ttk.Radiobutton(kind, text=tr(k), value=tr(k), variable=self.var_kind).pack(
+                side="left", padx=(0, int(14 * sc)))
+        self.txt = tk.Text(frm, width=60, height=9, wrap="word")
+        theme.style_text(self.txt)
+        self.txt.configure(font=(theme.FONT, 10), padx=int(8 * sc), pady=int(6 * sc))
+        self.txt.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        ttk.Label(frm, text=tr("Twój e-mail (jeśli chcesz odpowiedzi):")).grid(row=4, column=0, sticky="w", pady=(10, 0))
+        self.e_email = ttk.Entry(frm)
+        self.e_email.grid(row=4, column=1, sticky="we", padx=(10, 0), pady=(10, 0))
+        self.var_log = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frm, text=tr("Dołącz ostatnie wpisy z logu (pomaga znaleźć przyczynę błędu)"),
+                        variable=self.var_log).grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Label(frm, text=tr("Do zgłoszenia dołączana jest wersja aplikacji i Windows."),
+                  style="Muted.TLabel", wraplength=int(480 * sc), justify="left").grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.err = ttk.Label(frm, text="", style="Error.TLabel", wraplength=int(480 * sc), justify="left")
+        self.err.grid(row=7, column=0, columnspan=2, sticky="w")
+        btns = ttk.Frame(frm)
+        btns.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        self.btn_send = ttk.Button(btns, text=tr("Wyślij"), style="Accent.TButton", command=self._send)
+        self.btn_send.pack(side="left")
+        ttk.Button(btns, text=tr("Anuluj"), command=self.destroy).pack(side="right", padx=(16, 0))
+        # pokazywany dopiero, gdy wysłanie się nie uda
+        self.btn_copy = ttk.Button(btns, text=tr("Kopiuj treść"), command=self._copy)
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.txt.focus_set()
+        self.show()
+
+    def _message(self) -> tuple[str, str] | None:
+        text = self.txt.get("1.0", "end").strip()
+        if not text:
+            self.err.configure(text=tr("Wpisz treść zgłoszenia."))
+            self.txt.focus_set()
+            return None
+        self.err.configure(text="")
+        subject = tr("Trainers2Connect {VERSION} — {get}").format(VERSION=self.app.VERSION, get=self.var_kind.get())
+        info = tr("Trainers2Connect {VERSION}, {platform}, {current}").format(VERSION=self.app.VERSION, platform=platform.platform(), current=i18n.current())
+        body = f"{text}\n\n---\n{info}"
+        if self.var_log.get():
+            lines = self.app.log_lines()[-40:]
+            body += "\n\n" + "Log:" + "\n" + "\n".join(lines)
+        return subject, body
+
+    def _send(self) -> None:
+        if self._sending:
+            return
+        msg = self._message()
+        if msg is None:
+            return
+        email = self.e_email.get().strip()
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            self.err.configure(text=tr("Sprawdź adres e-mail (albo zostaw pole puste)."))
+            self.e_email.focus_set()
+            return
+        self._sending = True
+        self.btn_send.configure(text=tr("Wysyłanie…"), state="disabled")
+        result: list = []
+        threading.Thread(target=lambda: result.append(send_feedback(*msg, email)), daemon=True).start()
+
+        def wait() -> None:
+            if not result:
+                self.after(150, wait)
+                return
+            if not self.winfo_exists():
+                return
+            self._sending = False
+            err = result[0]
+            if err is None:
+                messagebox.showinfo(tr("Zgłoś coś"), tr("Wysłano — dziękuję za zgłoszenie!"), parent=self)
+                self.destroy()
+                return
+            self.btn_send.configure(text=tr("Wyślij ponownie"), state="normal")
+            self.err.configure(text=tr("Nie udało się wysłać ({err}). Spróbuj ponownie za chwilę albo skopiuj treść i "
+                                       "wyślij później.").format(err=err))
+            self.btn_copy.pack(side="left", padx=(8, 0))
+
+        wait()
+
+    def _copy(self) -> None:
+        msg = self._message()
+        if msg is None:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(f"{msg[0]}\n\n{msg[1]}")
+        self.err.configure(text=tr("Skopiowano treść zgłoszenia."))
+
+
+def send_feedback(subject: str, body: str, reply_to: str = "") -> str | None:
+    """Wysyła zgłoszenie przez Formspree (mail do autora). Zwraca None albo krótki opis błędu."""
+    data = {"_subject": subject, "message": body}
+    if reply_to:
+        data["email"] = reply_to
+    req = urllib.request.Request(FEEDBACK_FORM_URL, data=json.dumps(data).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "Accept": "application/json",
+                                          "User-Agent": "Trainers2Connect"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:  # noqa: S310 (stały adres https)
+            ok = json.loads(r.read() or b"{}").get("ok", r.status < 300)
+            return None if ok else tr("błąd serwera")
+    except urllib.error.HTTPError as e:
+        return f"HTTP {e.code}"
+    except (urllib.error.URLError, OSError, ValueError):
+        return tr("brak połączenia z internetem")
+
+
+class CredentialsDialog(Dialog):
+    def __init__(self, parent: App, email: str, error: str = "", service: str = "Garmin Connect") -> None:
+        super().__init__(parent, tr("Połączenie ze Zwift") if service == "Zwift"
+                         else tr("Połączenie z {service}").format(service=service))
+        self.result = None
+        frm = ttk.Frame(self, padding=int(18 * self.sc))
+        frm.pack(fill="both")
+        ttk.Label(frm, text=tr("Zaloguj się do {service}").format(service=service), style="Section.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(frm, text=tr("Hasło nie jest zapisywane — aplikacja zapamiętuje tylko token logowania.")
+                  + (tr(" Konto Zwift służy tylko do pobrania nazw i plików .fit aktywności.")
+                     if service == "Zwift" else
+                     tr(" Konto {service} służy tylko do pobrania nazw i plików .fit aktywności.").format(service=service)
+                     if service == "MyWhoosh" else ""),
+                  style="Muted.TLabel", wraplength=int(360 * self.sc)).grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(2, 12))
+        ttk.Label(frm, text=tr("E-mail")).grid(row=2, column=0, sticky="w")
+        self.e_email = ttk.Entry(frm, width=36)
+        self.e_email.insert(0, email)
+        self.e_email.grid(row=2, column=1, pady=4, padx=(12, 0))
+        ttk.Label(frm, text=tr("Hasło")).grid(row=3, column=0, sticky="w")
+        self.e_pw = ttk.Entry(frm, width=36, show="•")
+        self.e_pw.grid(row=3, column=1, pady=4, padx=(12, 0))
+        if error:
+            ttk.Label(frm, text=error, style="Error.TLabel", wraplength=int(360 * self.sc),
+                      justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        btns = ttk.Frame(frm)
+        btns.grid(row=5, column=0, columnspan=2, pady=(16, 0), sticky="e")
+        ttk.Button(btns, text=tr("Anuluj"), command=self.destroy).pack(side="right")
+        ttk.Button(btns, text=tr("Zaloguj"), style="Accent.TButton", command=self._ok).pack(side="right", padx=8)
+        self.bind("<Return>", lambda e: self._ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+        (self.e_pw if email else self.e_email).focus_set()
+        self.show()
+
+    def _ok(self) -> None:
+        email, pw = self.e_email.get().strip(), self.e_pw.get()
+        if not email or not pw:
+            return
+        self.result = (email, pw)
+        self.destroy()
+
+
+class SettingsDialog(Dialog):
+    def __init__(self, parent: App, s: cfg.Settings) -> None:
+        super().__init__(parent, tr("Ustawienia"))
+        self.s, self.saved = s, False
+        sc = self.sc
+        btns = ttk.Frame(self, padding=(int(18 * sc), int(10 * sc), int(18 * sc), int(14 * sc)))
+        btns.pack(side="bottom", fill="x")
+        ttk.Separator(self, orient="horizontal").pack(side="bottom", fill="x")
+        body = ttk.Frame(self)
+        body.pack(side="top", fill="both", expand=True)
+        canvas = tk.Canvas(body, highlightthickness=0, borderwidth=0, background=parent.ui["bg"])
+        vsb = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=vsb.set)
+        frm = ttk.Frame(canvas, padding=(int(18 * sc), int(16 * sc), int(18 * sc), int(12 * sc)))
+        canvas.create_window((0, 0), window=frm, anchor="nw")
+        canvas.pack(side="left", fill="both", expand=True)
+        gap = int(14 * sc)
+
+        def section(text: str, row: int) -> None:
+            if not row:
+                ttk.Label(frm, text=text, style="Section.TLabel").grid(row=row, column=0, columnspan=3,
+                                                                       sticky="w", pady=(0, 4))
+                return
+            head = ttk.Frame(frm)
+            head.grid(row=row, column=0, columnspan=3, sticky="we", pady=(gap, 4))
+            ttk.Separator(head, orient="horizontal").pack(fill="x", pady=(0, gap))
+            ttk.Label(head, text=text, style="Section.TLabel").pack(anchor="w")
+
+        # skąd pliki .fit Zwift: foldery na dysku albo pobieranie z feedu (konta) Zwifta
+        section(tr("Pliki .fit Zwift"), 0)
+        self.var_source = tk.StringVar(value="feed" if s.from_feed else "folder")
+        radios = ttk.Frame(frm)
+        radios.grid(row=1, column=0, columnspan=3, sticky="w")
+        ttk.Radiobutton(radios, value="folder", variable=self.var_source, command=self._on_source,
+                        text=tr("Pobieranie plików .fit Zwift z folderu")).grid(row=0, column=0, sticky="w")
+        ttk.Radiobutton(radios, value="feed", variable=self.var_source, command=self._on_source,
+                        text=tr("Pobieranie plików .fit Zwift z feedu")).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        days = ttk.Frame(radios)
+        days.grid(row=1, column=1, sticky="w", padx=(int(16 * sc), 0), pady=(4, 0))
+        ttk.Label(days, text=tr("z ostatnich")).pack(side="left")
+        self.var_feed_days = tk.StringVar(value=str(s.feed_days))
+        self.e_feed_days = ttk.Entry(days, textvariable=self.var_feed_days, width=6, justify="center")
+        self.e_feed_days.pack(side="left", padx=6)
+        ttk.Label(days, text=tr("dni")).pack(side="left")
+        # sekcja pod przełącznikiem: foldery Zwifta albo folder na pliki z feedu (widać jedną)
+        src_box = ttk.Frame(frm)
+        src_box.grid(row=2, column=0, columnspan=3, sticky="we")
+        src_box.columnconfigure(0, weight=1)
+        self.box_folder, self.box_feed = ttk.Frame(src_box), ttk.Frame(src_box)
+        for box, title in ((self.box_folder, tr("Pobierz aktywności z folderów")),
+                           (self.box_feed, tr("Folder na pliki .fit pobrane z feedu Zwifta"))):
+            ttk.Separator(box, orient="horizontal").grid(row=0, column=0, columnspan=3, sticky="we",
+                                                         pady=(gap, gap))
+            ttk.Label(box, text=title, style="Section.TLabel").grid(row=1, column=0, columnspan=3, sticky="w",
+                                                                   pady=(0, 4))
+        self.box_folder.columnconfigure(1, weight=1)
+        self.var_use_new = tk.BooleanVar(value=s.use_activities_dir)
+        self.var_src = tk.StringVar(value=s.activities_dir)
+        self.var_use_old = tk.BooleanVar(value=s.use_old_activities_dir)
+        self.var_src_old = tk.StringVar(value=s.old_activities_dir)
+        for r, label, use, var in ((2, tr("Nowy adres:"), self.var_use_new, self.var_src),
+                                   (3, tr("Stary adres:"), self.var_use_old, self.var_src_old)):
+            top = 0 if r == 2 else 6
+            ttk.Checkbutton(self.box_folder, text=label, variable=use).grid(row=r, column=0, sticky="w", pady=(top, 0))
+            ttk.Entry(self.box_folder, textvariable=var, width=50).grid(row=r, column=1, sticky="we", padx=(8, 0),
+                                                                        pady=(top, 0))
+            ttk.Button(self.box_folder, text=tr("Wybierz…"), command=lambda v=var: self._pick(v)).grid(
+                row=r, column=2, padx=(8, 0), pady=(top, 0))
+        self.box_feed.columnconfigure(0, weight=1)
+        self.var_feed_dir = tk.StringVar(value=s.feed_dir)
+        ttk.Entry(self.box_feed, textvariable=self.var_feed_dir, width=60).grid(row=2, column=0, sticky="we")
+        ttk.Button(self.box_feed, text=tr("Wybierz…"), command=lambda: self._pick(self.var_feed_dir)).grid(
+            row=2, column=1, padx=(8, 0))
+        ttk.Label(self.box_feed, text=tr("Aplikacja pobiera z konta Zwift pliki .fit razem z nazwami. Przy dużej "
+                                         "liczbie dni pierwsze pobieranie może potrwać kilka minut. Wymaga "
+                                         "połączenia ze Zwift — „Połącz ze Zwift” w głównym oknie."),
+                  style="Muted.TLabel", wraplength=int(560 * sc)).grid(row=3, column=0, columnspan=2, sticky="w",
+                                                                      pady=(4, 0))
+        self._on_source()
+        # MyWhoosh (z konta) — obok treningów Zwift
+        other = ttk.Frame(src_box)
+        other.grid(row=1, column=0, sticky="we")
+        other.columnconfigure(1, weight=1)
+        ttk.Separator(other, orient="horizontal").grid(row=0, column=0, columnspan=3, sticky="we", pady=(gap, gap))
+        head = ttk.Frame(other)
+        head.grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 4))
+        ttk.Label(head, text=tr("Treningi z MyWhoosh"), style="Section.TLabel").pack(side="left")
+        ttk.Label(head, text=tr("z ostatnich")).pack(side="left", padx=(int(16 * sc), 0))
+        self.var_other_days = tk.StringVar(value=str(s.other_feed_days))
+        ttk.Entry(head, textvariable=self.var_other_days, width=6, justify="center").pack(side="left", padx=6)
+        ttk.Label(head, text=tr("dni")).pack(side="left")
+        self.var_mywhoosh_dir = tk.StringVar(value=s.mywhoosh_dir)
+        ttk.Label(other, text="MyWhoosh:").grid(row=2, column=0, sticky="w")
+        ttk.Entry(other, textvariable=self.var_mywhoosh_dir, width=50).grid(row=2, column=1, sticky="we", padx=(8, 0))
+        ttk.Button(other, text=tr("Wybierz…"), command=lambda: self._pick(self.var_mywhoosh_dir)).grid(
+            row=2, column=2, padx=(8, 0))
+        ttk.Label(other, text=tr("Pliki .fit pobierają się same po zalogowaniu w głównym oknie."),
+                  style="Muted.TLabel", wraplength=int(560 * sc)).grid(row=3, column=0, columnspan=3, sticky="w",
+                                                                      pady=(4, 0))
+
+        section(tr("Folder na przetworzone pliki i kopie zapasowe"), 3)
+        self.var_out = tk.StringVar(value=s.output_dir)
+        out = ttk.Frame(frm)
+        out.grid(row=4, column=0, columnspan=3, sticky="we")
+        out.columnconfigure(0, weight=1)
+        ttk.Entry(out, textvariable=self.var_out, width=60).grid(row=0, column=0, sticky="we")
+        ttk.Button(out, text=tr("Wybierz…"), command=lambda: self._pick(self.var_out)).grid(row=0, column=1, padx=(8, 0))
+        ttk.Label(out, text=tr("Podfoldery:\n• {processed} — pliki .fit z podpisem Garmina\n• {activities} — aktywności "
+                               "usunięte z Garmin Connect przy podmianie\n• {names} — dawne nazwy aktywności "
+                               "zmienionych w Garmin Connect").format(
+                      processed=cfg.PROCESSED_SUBDIR, activities=cfg.ACTIVITY_BACKUP_SUBDIR,
+                      names=cfg.NAMES_BACKUP_SUBDIR),
+                  style="Muted.TLabel", justify="left", wraplength=int(560 * sc)).grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        section(tr("Podpis urządzenia w pliku FIT"), 5)
+        sig = ttk.Frame(frm)
+        sig.grid(row=6, column=0, columnspan=3, sticky="w")
+        ttk.Label(sig, text=tr("Urządzenie Garmin"), style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.var_dev = tk.StringVar(value=devices.label_of(s.product))
+        cmb = ttk.Combobox(sig, textvariable=self.var_dev, values=devices.labels(), state="readonly",
+                           width=36, height=20)
+        cmb.grid(row=1, column=0, sticky="w", padx=(0, 16))
+        cmb.bind("<<ComboboxSelected>>", lambda e: self._on_device())
+        ttk.Label(sig, text=tr("ID produktu"), style="Muted.TLabel").grid(row=0, column=1, sticky="w")
+        self.var_prod = tk.StringVar(value=str(s.product))
+        self.e_prod = ttk.Entry(sig, textvariable=self.var_prod, width=8)
+        self.e_prod.grid(row=1, column=1, sticky="w", padx=(0, 16))
+        ttk.Label(sig, text=tr("Numer seryjny"), style="Muted.TLabel").grid(row=0, column=2, sticky="w")
+        self.var_serial = tk.StringVar(value=str(s.serial))
+        ttk.Entry(sig, textvariable=self.var_serial, width=12).grid(row=1, column=2, sticky="w")
+        ttk.Label(sig, text=tr("Producent w pliku zawsze: garmin (1). Numery modeli z oficjalnego Garmin FIT SDK."),
+                  style="Muted.TLabel").grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._on_device()
+
+        section(tr("Sposób wysyłki do Garmin Connect"), 7)
+        self.var_mode = tk.StringVar(value=s.garmin_mode)
+        ttk.Radiobutton(frm, value="import", variable=self.var_mode,
+                        text=tr("Import — Garmin nie wyśle aktywności dalej do Stravy (zalecane)")).grid(
+            row=8, column=0, columnspan=3, sticky="w")
+        ttk.Radiobutton(frm, value="upload", variable=self.var_mode,
+                        text=tr("Zwykły upload — jak przez stronę; może trafić do Stravy jako duplikat")).grid(
+            row=9, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        section(tr("Praca w tle"), 11)
+        self.var_auto = tk.BooleanVar(value=s.auto_send)
+        ttk.Checkbutton(frm, text=tr("Automatycznie wysyłaj nowe treningi (zamknięcie okna chowa je do zasobnika)"),
+                        variable=self.var_auto).grid(row=12, column=0, columnspan=3, sticky="w")
+        row = ttk.Frame(frm)
+        row.grid(row=13, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(row, text=tr("Sprawdzaj folder co")).pack(side="left")
+        self.var_interval = tk.StringVar(value=str(s.auto_interval_min))
+        ttk.Combobox(row, textvariable=self.var_interval, values=["1", "2", "5", "10", "15", "30"],
+                     state="readonly", width=4).pack(side="left", padx=6)
+        ttk.Label(row, text=tr("min")).pack(side="left")
+        ttk.Label(frm, text=tr("Wysyłane są tylko treningi zapisane po włączeniu tej opcji. Gdy jesteś zalogowany "
+                               "do Zwifta, aplikacja czeka do 15 min na nazwę z feedu."), style="Muted.TLabel",
+                  wraplength=int(560 * sc)).grid(row=14, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.var_auto_names = tk.BooleanVar(value=s.auto_strava_names)
+        ttk.Checkbutton(frm, text=tr("Automatycznie nadawaj nazwy ze Stravy nowym aktywnościom w Garmin Connect"),
+                        variable=self.var_auto_names).grid(row=15, column=0, columnspan=3, sticky="w",
+                                                           pady=(int(12 * sc), 0))
+        row2 = ttk.Frame(frm)
+        row2.grid(row=16, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(row2, text=tr("Sprawdzaj co")).pack(side="left")
+        self.var_names_interval = tk.StringVar(value=str(s.auto_names_interval_min))
+        ttk.Combobox(row2, textvariable=self.var_names_interval, values=["15", "30", "60", "120"],
+                     state="readonly", width=4).pack(side="left", padx=6)
+        ttk.Label(row2, text=tr("min aktywności z ostatnich")).pack(side="left")
+        self.var_names_days = tk.StringVar(value=str(s.auto_names_days))
+        ttk.Combobox(row2, textvariable=self.var_names_days, values=["1", "2", "3", "5", "7"],
+                     state="readonly", width=3).pack(side="left", padx=6)
+        ttk.Label(row2, text=tr("dni")).pack(side="left")
+        ttk.Label(frm, text=tr("Działa niezależnie od automatycznego wysyłania. Wymaga połączenia ze Stravą i "
+                               "Garmin Connect."), style="Muted.TLabel",
+                  wraplength=int(560 * sc)).grid(row=17, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        section(tr("Nazwy ze Stravy w Garmin Connect"), 18)
+        self.var_names_zwift = tk.BooleanVar(value=s.names_include_zwift)
+        ttk.Checkbutton(frm, text=tr("Zmieniaj też nazwy treningów Zwift na nazwy ze Stravy"),
+                        variable=self.var_names_zwift).grid(row=19, column=0, columnspan=3, sticky="w")
+        ttk.Label(frm, text=tr("Wyłączone: treningi Zwift zostają z nazwą, z którą je wysłano (z feedu Zwifta), a "
+                               "nazwy ze Stravy dostają tylko pozostałe aktywności. Treningi Zwift, których nie ma "
+                               "na Stravie, dostają nazwę z listy Trainers2Connect."), style="Muted.TLabel",
+                  wraplength=int(560 * sc)).grid(row=20, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        self.var_autostart = tk.BooleanVar(value=background.autostart_enabled())
+        arow = ttk.Frame(frm)
+        arow.grid(row=21, column=0, columnspan=3, sticky="we", pady=(gap, 0))
+        ttk.Separator(arow, orient="horizontal").pack(fill="x", pady=(0, gap))
+        ttk.Checkbutton(arow, text=tr("Uruchamiaj razem z Windows (od razu w zasobniku)"),
+                        variable=self.var_autostart).pack(anchor="w")
+        # która kopia startuje z Windows / czy Windows jej nie wyłączył (pusto — wszystko w porządku)
+        self._astat = ttk.Frame(arow)
+        self.lbl_autostart = ttk.Label(self._astat, style="Error.TLabel", wraplength=int(430 * sc),
+                                       justify="left")
+        self.lbl_autostart.pack(side="left", anchor="w")
+        self.btn_autostart = ttk.Button(self._astat, text=tr("Przełącz na tę kopię"), command=self._autostart_here)
+        self._autostart_status()
+
+        ttk.Label(btns, text=tr("Motyw:"), style="Section.TLabel").pack(side="left")
+        themes = theme.theme_labels()
+        self.var_theme = tk.StringVar(value=themes.get(s.theme, themes["system"]))
+        cmb_theme = ttk.Combobox(btns, textvariable=self.var_theme, values=list(themes.values()),
+                                 state="readonly", width=17)
+        cmb_theme.pack(side="left", padx=(8, 0))
+        ttk.Label(btns, text=tr("Język:"), style="Section.TLabel").pack(side="left", padx=(int(16 * sc), 0))
+        langs = i18n.language_labels()
+        self.var_lang = tk.StringVar(value=langs.get(s.language, langs["system"]))
+        cmb_lang = ttk.Combobox(btns, textvariable=self.var_lang, values=list(langs.values()),
+                                state="readonly", width=14)
+        cmb_lang.pack(side="left", padx=(8, 0))
+        # motyw i język wymagają ponownego uruchomienia — przycisk mówi o tym, gdy się zmieniły
+        self._initial_look = (self.var_theme.get(), self.var_lang.get())
+        self.restart = False
+        ttk.Button(btns, text=tr("Anuluj"), command=self.destroy).pack(side="right")
+        self.btn_save = ttk.Button(btns, text=tr("Zapisz"), style="Accent.TButton", command=self._save)
+        self.btn_save.pack(side="right", padx=8)
+        for c in (cmb_theme, cmb_lang):
+            c.bind("<<ComboboxSelected>>", lambda e: self._on_look_change(), add="+")
+        self.bind("<Escape>", lambda e: self.destroy())
+        self._fit(canvas, vsb, frm, btns)
+        self.show()
+
+    def _fit(self, canvas: tk.Canvas, vsb: ttk.Scrollbar, frm: ttk.Frame, btns: ttk.Frame) -> None:
+        """Wysokość okna dopasowana do ekranu; gdy treść się nie mieści, przewija się (kółko myszy, pasek)."""
+        self._fit_parts = (canvas, vsb, frm, btns)
+        self.update_idletasks()
+        w, h = frm.winfo_reqwidth(), frm.winfo_reqheight()
+        top, bottom = work_area(self.master)[1::2]
+        avail = bottom - top - btns.winfo_reqheight() - int((TITLE_BAR + 8) * self.sc)
+        canvas.configure(width=w, height=min(h, avail), scrollregion=(0, 0, w, h))
+        if h <= avail or vsb.winfo_ismapped():
+            return
+        vsb.pack(side="left", fill="y")
+
+        def wheel(e: tk.Event) -> None:
+            try:
+                if e.widget.winfo_class() in ("TCombobox", "Text"):
+                    return
+            except (AttributeError, tk.TclError):
+                return
+            canvas.yview_scroll(int(-e.delta / 120) or (-1 if e.delta > 0 else 1), "units")
+
+        self.bind("<MouseWheel>", wheel)
+
+    def _autostart_status(self) -> None:
+        """Która kopia startuje z Windows (instalowana / przenośna / źródłowa) i czy Windows jej
+        nie wyłączył."""
+        here = background.autostart_is_this_copy()
+        text, show_btn = "", False
+        if here is False:
+            target = background.command_target(background.autostart_command() or "")
+            text = (tr("Startuje inna kopia: {target}").format(target=target) if target and target.exists()
+                    else tr("Autostart wskazuje nieistniejący plik: {target}").format(target=target))
+            show_btn = True
+        elif here and background.autostart_blocked_by_windows():
+            text = tr("Wyłączone w Windows: Ustawienia → Aplikacje → Uruchamianie")
+        self.lbl_autostart.configure(text=text)
+        if text:
+            self._astat.pack(anchor="w", padx=(int(28 * self.sc), 0), pady=(4, 0))
+        else:
+            self._astat.pack_forget()
+        if show_btn:
+            self.btn_autostart.pack(side="left", anchor="n", padx=(int(10 * self.sc), 0))
+        else:
+            self.btn_autostart.pack_forget()
+
+    def _needs_restart(self) -> bool:
+        return (self.var_theme.get(), self.var_lang.get()) != self._initial_look
+
+    def _on_look_change(self) -> None:
+        self.btn_save.configure(text=tr("Zapisz i uruchom ponownie") if self._needs_restart() else tr("Zapisz"))
+
+    def _autostart_here(self) -> None:
+        try:
+            background.set_autostart(True)
+        except OSError as e:
+            messagebox.showerror(tr("Ustawienia"), tr("Nie udało się zmienić autostartu: {e}").format(e=e), parent=self)
+            return
+        self.var_autostart.set(True)
+        self._autostart_status()
+
+    def _on_device(self) -> None:
+        pid = devices.pid_of(self.var_dev.get())
+        if pid is None:                      # "Inne" — wpisz własne ID
+            self.e_prod.config(state="normal")
+            self.e_prod.focus_set()
+        else:
+            self.var_prod.set(str(pid))
+            self.e_prod.config(state="disabled")
+
+    def _on_source(self) -> None:
+        """Pod przełącznikiem widać foldery Zwifta albo folder na pliki z feedu."""
+        feed = self.var_source.get() == "feed"
+        self.e_feed_days.configure(state="normal" if feed else "disabled")
+        show, hide = (self.box_feed, self.box_folder) if feed else (self.box_folder, self.box_feed)
+        hide.grid_remove()
+        show.grid(row=0, column=0, sticky="we")
+        if hasattr(self, "_fit_parts"):           # treść zmieniła wysokość — przelicz okno i przewijanie
+            self._fit(*self._fit_parts)
+
+    def _pick(self, var: tk.StringVar) -> None:
+        start = var.get() if Path(var.get()).is_dir() else str(Path.home())
+        d = filedialog.askdirectory(parent=self, initialdir=start)
+        if d:
+            var.set(str(Path(d)))
+
+    def _save(self) -> None:
+        try:
+            prod = int(self.var_prod.get())
+            serial = int(self.var_serial.get())
+            if not (1 <= prod <= 0xFFFE and 1 <= serial <= 0xFFFFFFFE):
+                raise ValueError
+        except ValueError:
+            messagebox.showerror(tr("Ustawienia"), tr("ID produktu: 1–65534, numer seryjny: 1–4294967294."), parent=self)
+            return
+        def path_of(var: tk.StringVar) -> str:
+            return var.get().strip().strip('"')
+
+        src, src_old = path_of(self.var_src), path_of(self.var_src_old)
+        use_new, use_old = self.var_use_new.get(), self.var_use_old.get()
+        feed = self.var_source.get() == "feed"
+        target = replace(self.s, output_dir=path_of(self.var_out) or self.s.output_dir)
+        try:
+            target.make_output_dirs()
+        except OSError as e:
+            messagebox.showerror(tr("Ustawienia"), tr("Nie można utworzyć folderu na przetworzone pliki i kopie:\n"
+                                                     "{folder}\n({e})").format(folder=target.output_dir, e=e), parent=self)
+            return
+        if feed:
+            text = self.var_feed_days.get().strip()
+            if not (text.isascii() and text.isdigit() and 1 <= int(text) <= FEED_MAX_DAYS):
+                messagebox.showerror(tr("Ustawienia"), tr("Liczba dni feedu: od 1 do {max}.").format(max=FEED_MAX_DAYS),
+                                     parent=self)
+                return
+            feed_dir = path_of(self.var_feed_dir) or cfg.default_feed_dir()
+            try:
+                Path(feed_dir).mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                messagebox.showerror(tr("Ustawienia"), tr("Nie można utworzyć folderu na pliki z feedu:\n{src}\n"
+                                                         "({e})").format(src=feed_dir, e=e), parent=self)
+                return
+        else:
+            if not (use_new or use_old or self.s.mywhoosh_on):
+                messagebox.showerror(tr("Ustawienia"), tr("Zaznacz co najmniej jeden folder z treningami."), parent=self)
+                return
+            for used, p in ((use_new, src), (use_old, src_old)):
+                if used and not (p and Path(p).is_dir()):
+                    messagebox.showerror(tr("Ustawienia"), tr("Folder z treningami nie istnieje:\n{src}").format(src=p),
+                                         parent=self)
+                    return
+        other_days = self.var_other_days.get().strip()
+        if not (other_days.isascii() and other_days.isdigit() and 1 <= int(other_days) <= FEED_MAX_DAYS):
+            messagebox.showerror(tr("Ustawienia"), tr("Liczba dni dla MyWhoosh: od 1 do {max}.").format(
+                max=FEED_MAX_DAYS), parent=self)
+            return
+        mywhoosh_dir = path_of(self.var_mywhoosh_dir) or self.s.mywhoosh_dir
+        # każde źródło ma własny folder: wspólny pomieszałby spisy pobranych plików
+        if cfg.same_path(Path(mywhoosh_dir), Path(feed_dir if feed else self.s.feed_dir)):
+            messagebox.showerror(tr("Ustawienia"), tr("Wybierz osobne foldery na pliki ze Zwifta i MyWhoosh."),
+                                 parent=self)
+            return
+        if feed:
+            self.s.feed_dir, self.s.feed_days = feed_dir, int(text)
+        self.s.mywhoosh_dir = mywhoosh_dir
+        self.s.other_feed_days = int(other_days)
+        self.s.activities_dir = src or cfg.default_activities_dir()
+        self.s.old_activities_dir = src_old or cfg.default_old_activities_dir()
+        if use_new or use_old or not feed:        # w trybie feedu puste zaznaczenie nie kasuje poprzedniego
+            self.s.use_activities_dir, self.s.use_old_activities_dir = use_new, use_old
+        self.s.fit_source = "feed" if feed else "folder"
+        self.s.output_dir = target.output_dir
+        self.s.product, self.s.serial = prod, serial
+        self.s.garmin_mode = self.var_mode.get()
+        if self.var_auto.get() and not self.s.auto_send:
+            self.s.auto_since = time.time()       # tylko treningi zapisane od teraz
+        self.s.auto_send = self.var_auto.get()
+        self.s.auto_interval_min = int(self.var_interval.get())
+        self.s.auto_strava_names = self.var_auto_names.get()
+        self.s.auto_names_interval_min = int(self.var_names_interval.get())
+        self.s.auto_names_days = int(self.var_names_days.get())
+        self.s.theme = next((k for k, v in theme.theme_labels().items() if v == self.var_theme.get()), "system")
+        self.s.language = next((k for k, v in i18n.language_labels().items() if v == self.var_lang.get()),
+                               "system")
+        self.s.names_include_zwift = self.var_names_zwift.get()
+        if self.var_autostart.get() != background.autostart_enabled():
+            try:
+                background.set_autostart(self.var_autostart.get())
+            except OSError as e:
+                messagebox.showerror(tr("Ustawienia"), tr("Nie udało się zmienić autostartu: {e}").format(e=e), parent=self)
+        self.s.save()
+        self.saved = True
+        self.restart = self._needs_restart()
+        self.destroy()

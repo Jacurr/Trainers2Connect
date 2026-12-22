@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Wyniki budowania (instalator i ZIP idą do GitHub Releases, nie do repozytorium)
+build/
+dist/
+
+# Dane prywatne: treningi, tokeny logowania (aplikacja trzyma je poza repozytorium)
+*.fit
+*_tokens.json
+.env
+
+# Pliki lokalne
+*.log
+.vscode/
+.idea/
