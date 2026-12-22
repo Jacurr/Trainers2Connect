@@ -1,7 +1,5 @@
 # Trainers2Connect
 
-(dawniej Zwift2Garmin — ustawienia, logowania i foldery ze starej wersji przenoszą się same przy pierwszym uruchomieniu)
-
 Aplikacja okienkowa, która:
 
 1. pokazuje treningi (pliki `.fit`) z **folderów Zwifta na komputerze** albo pobrane z kont Zwift i MyWhoosh,
