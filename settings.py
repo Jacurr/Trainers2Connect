@@ -161,6 +161,8 @@ class Settings:
     auto_names_interval_min: int = 30
     auto_names_days: int = 3          # ile ostatnich dni sprawdzać (nazwa na Stravie bywa zmieniana później)
     switch_pause_s: int = 8       # przerwa między podmianami (limit zapytań Garmina)
+    switch_watch: bool = False    # podmiana: dołącz do jazdy dane z nagrania zegarka (watch_merge.py)
+    switch_watch_effect: bool = False   # …razem z jego efektem treningowym i obciążeniem (False — liczy je Garmin)
 
     @property
     def from_feed(self) -> bool:

@@ -228,6 +228,13 @@ class _Writer:
         self.out += m.body
 
 
+def fit_file(messages: bytes, profile: bytes) -> bytes:
+    """Kompletny plik: nagłówek (profile — jego bajty 1–3), wiadomości i sumy kontrolne."""
+    hdr = bytes([14]) + profile + struct.pack("<I", len(messages)) + b".FIT"
+    body = hdr + struct.pack("<H", fit_crc(hdr)) + bytes(messages)
+    return body + struct.pack("<H", fit_crc(body))
+
+
 def _vals(msgs: list[Msg], num: int) -> list[int]:
     return [v for v in (m.get(num) for m in msgs) if v is not None]
 
@@ -373,12 +380,5 @@ def merge_fit(datas: list[bytes]) -> MergeResult:
     else:
         warnings.append(tr("pliki nie miały wiadomości activity — scalony plik też jej nie ma"))
 
-    hdr = bytearray(14)
-    hdr[0] = 14
-    hdr[1:4] = first.profile
-    hdr[4:8] = struct.pack("<I", len(w.out))
-    hdr[8:12] = b".FIT"
-    hdr[12:14] = struct.pack("<H", fit_crc(bytes(hdr[:12])))
-    body = bytes(hdr) + bytes(w.out)
     removed = [p.start + FIT_EPOCH for p, s in zip(parts, strip) if s]
-    return MergeResult(body + struct.pack("<H", fit_crc(body)), len(parts), gaps, warnings, removed)
+    return MergeResult(fit_file(w.out, first.profile), len(parts), gaps, warnings, removed)

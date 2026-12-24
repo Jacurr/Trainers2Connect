@@ -7,24 +7,25 @@
   • podmiana — dziennik (journal.json) ma kopie usuniętych aktywności (ZIP z Garmina) i ID nowych
              aktywności ze Zwifta. Cofnięcie: każda kopia wraca do Garmina jako import (bez wysyłki do
              Stravy), dostaje dawną nazwę, a dopiero gdy wszystkie wróciły — aktywności ze Zwifta są
-             usuwane. Jazda dostaje w dzienniku stan „undone” i okno podmiany jej nie proponuje.
+             usuwane. Jazda dostaje w dzienniku stan „undone” i okno podmiany samo jej nie proponuje.
+
+Te same kopie służą do dołączenia danych z zegarka do jazd podmienionych bez nich (saved_recordings).
 """
 
 from __future__ import annotations
 
-import io
 import json
 import re
 import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from fit_signature import is_fit, read_summary
+from fit_signature import FitError, read_summary
 from garmin_upload import ActivityNotFound, DuplicateActivity, GarminError, activity_id_from
 from i18n import tr
-from switcher import UNDONE
+from switcher import UNDONE, SavedRecording, fit_from_backup
 
 
 # ----------------------------------------------------------------- nazwy
@@ -156,16 +157,24 @@ def switch_changes(journal_data: dict, folders: Iterable[Path] = ()) -> list[Swi
     return out
 
 
-def fit_from_backup(data: bytes) -> bytes:
-    """Plik FIT z kopii Garmina (ZIP z plikiem FIT albo sam FIT)."""
-    if is_fit(data):
-        return data
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        for n in z.namelist():
-            b = z.read(n)
-            if is_fit(b):
-                return b
-    raise GarminError(tr("w kopii nie ma pliku FIT"))
+def saved_recordings(journal_data: dict, folders: Iterable[Path], date_from: date, date_to: date) -> list[SavedRecording]:
+    """Aktywności usunięte przy podmianach z tego okresu, odczytane z kopii. Dokładny czas jest w pliku FIT, a rodzaj
+    aktywności w metadanych obok niego. Kopii, której nie da się odczytać, nie bierzemy."""
+    day, out = timedelta(days=1), []
+    for c in switch_changes(journal_data, folders):
+        for b in c.backups:
+            if b.start and not date_from - day <= datetime.fromtimestamp(b.start).date() <= date_to + day:
+                continue
+            try:
+                s = read_summary(fit_from_backup(b.path.read_bytes()))
+                kind = (json.loads(b.path.with_suffix(".json").read_text(encoding="utf-8")).get("activityType") or {}).get("typeKey")
+            except (OSError, ValueError, AttributeError, zipfile.BadZipFile, FitError, GarminError):
+                continue
+            if s.start and s.elapsed_s:
+                out.append(SavedRecording(b.old_id or 0, b.name, str(kind or ""), s.start, s.start + s.elapsed_s,
+                                          manufacturer="GARMIN" if s.manufacturer == 1 else "", backup=b.path, record=c.key,
+                                          covers=frozenset(k.lower() for k in c.new_ids)))
+    return out
 
 
 def undo_switch(c: SwitchChange, gw, journal, out_dir: Path, log: Callable[[str], None],

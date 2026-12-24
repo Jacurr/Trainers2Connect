@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import theme
 from date_picker import DateEntry
 from garmin_upload import ACTIVITY_URL
-from switcher import CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY, Group, ride_key
+from switcher import ADD_WATCH, CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY, Group, classify, ride_key
 from ui_common import PAD, STATE_TEXT, ColumnSorter, ProgressMixin, parse_day, text_key
 from i18n import tr
 
@@ -72,6 +72,22 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
         cmb.bind("<<ComboboxSelected>>", self._on_pause)
         ttk.Label(bar, text=tr("Przerwa między jazdami"), style="Muted.TLabel").pack(side="right")
 
+        row = ttk.Frame(frm)
+        row.pack(anchor="w", fill="x", pady=(int(8 * sc), 0))
+        self.var_watch = tk.BooleanVar(value=app.settings.switch_watch)
+        self.chk_watch = ttk.Checkbutton(row, text=tr("Dołącz dane z zegarka"), style="Switch.TCheckbutton",
+                                         variable=self.var_watch, command=self._on_watch)
+        self.chk_watch.pack(side="left")
+        ttk.Label(row, text=tr("tętno, moc, stamina, oddech i HRV z nagrania, trasa i dystans z pliku jazdy"),
+                  style="Muted.TLabel").pack(side="left", padx=(int(10 * sc), 0))
+        self.effect_labels = [tr("liczy Garmin"), tr("z zegarka")]
+        self.var_effect = tk.StringVar(value=self.effect_labels[app.settings.switch_watch_effect])
+        self.cmb_effect = ttk.Combobox(row, textvariable=self.var_effect, values=self.effect_labels, state="readonly",
+                                       width=max(map(len, self.effect_labels)) + 2)
+        self.cmb_effect.pack(side="right")
+        self.cmb_effect.bind("<<ComboboxSelected>>", self._on_effect)
+        ttk.Label(row, text=tr("Efekt treningowy i obciążenie"), style="Muted.TLabel").pack(side="right", padx=6)
+
         foot = ttk.Frame(frm)
         foot.pack(side="bottom", fill="x", pady=(int(12 * sc), 0))
         self.btn_run = ttk.Button(foot, text=tr("Wymień zaznaczone"), style="Accent.TButton", command=self.on_run)
@@ -127,6 +143,25 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
         self.app.settings.switch_pause_s = int(self.var_pause.get())
         self.app.settings.save()
 
+    def _on_watch(self) -> None:
+        """Inny plan dla tych samych jazd — bez ponownej analizy. Zaznaczenie zmienia się tylko tam, gdzie zmieniło się
+        domyślne (np. doszło ostrzeżenie)."""
+        on = self.var_watch.get()
+        self.app.settings.switch_watch = on
+        self.app.settings.save()
+        for key, g in self.groups.items():
+            before = g.default_checked
+            classify(g, on)
+            if g.default_checked != before:
+                (self.checked.add if g.default_checked else self.checked.discard)(key)
+            if not g.checkable:
+                self.checked.discard(key)
+        self.fill()
+
+    def _on_effect(self, _event=None) -> None:
+        self.app.settings.switch_watch_effect = self.var_effect.get() == self.effect_labels[1]
+        self.app.settings.save()
+
     def on_analyze(self) -> None:
         if self.app.blocked:
             messagebox.showinfo(tr("Podmiana"), tr("Poczekaj, aż skończy się bieżące zadanie."), parent=self)
@@ -151,8 +186,8 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
             return
         s, journal = self.app.settings, self.app.journal
         n_del = sum(len(g.delete) for g in sel)
-        n_up = sum(1 for g in sel for e in g.rides if ride_key(e) not in g.covered
-                   and ride_key(e) not in (journal.get(g.key).get("new_ids") or {}))
+        n_up = sum(len(g.to_send(journal.get(g.record).get("new_ids") or {})) for g in sel)
+        n_watch = sum(len(g.watch) for g in sel)
         n_multi = sum(1 for g in sel if len(g.rides) > 1)
         msg = (tr("Wymienić {n} jazd?\n\n• Do Garmin Connect zostanie wysłanych {n_up} plików — każdy "
                   "jako osobna aktywność").format(n=len(sel), n_up=n_up)
@@ -178,6 +213,13 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
                                                                                               "{switch_pause_s} s — "
                                                                                               "szacowany czas ok. "
                                                                                               "{max} min.").format(n_del=n_del, folder=s.activity_backup_dir, switch_pause_s=s.switch_pause_s, max=max(1, round((len(sel) * s.switch_pause_s + n_up * 15 + n_del * 5) / 60))))
+        if n_watch:
+            msg += tr("\n\nDo {n} jazd zostaną dołączone dane z zegarka — taka aktywność ma podpis zegarka, a nie urządzenia z "
+                      "Ustawień. Efekt treningowy i obciążenie: {effect}.").format(n=n_watch, effect=self.var_effect.get())
+        n_again = sum(1 for g in sel if g.state == ADD_WATCH)
+        if n_again:
+            msg += tr("\n\nW tym jazdy podmienione wcześniej: {n}. Nowa wersja zastąpi obecną i zachowa jej nazwę, ale komentarze, "
+                      "polubienia i zdjęcia dodane do obecnej przepadną.").format(n=n_again)
         if not journal.our_ids() and len(sel) > 1:
             msg += (tr("\n\nTo pierwsza wymiana. Zalecamy najpierw wymienić jedną jazdę i sprawdzić wynik w Garmin "
                        "Connect (dwuklik na wierszu otwiera aktywność)."))
@@ -215,7 +257,7 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
         info = " · ".join(x for x in (dur, f"{dist / 1000:.1f} km" if dist else "",
                                        f"{max(powers)} W" if powers else "",
                                        f"{max(hrs)} bpm" if hrs else tr("bez tętna")) if x)
-        targets = g.delete if g.state in (READY, DELETE_ONLY) else g.other
+        targets = g.other if g.state == CONFLICT else g.delete
         garmin = "; ".join(tr("{x} ({source}, {minutes} min)").format(x=a.name or a.type_key, source=a.source, minutes=a.minutes) for a in targets)
         notes = "; ".join(n.lstrip("! ") for n in g.notes)
         return (PAD + start.strftime("%d.%m.%Y %H:%M"), PAD + zname, PAD + info, PAD + garmin,
@@ -248,13 +290,17 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
         n_ready = sum(1 for g in self.groups.values() if g.state in (READY, DELETE_ONLY))
         n_done = sum(1 for g in self.groups.values() if g.state == DONE)
         if self.groups or not busy:
-            self.lbl_count.config(text=tr("Zaznaczono: {n} (usunięcie {n_del} w Garminie)  ·  Do wymiany: {n_ready} "
-                                          " ·  Podmienione: {n_done}").format(n=len(sel), n_del=n_del, n_ready=n_ready, n_done=n_done))
+            n_add = sum(1 for g in self.groups.values() if g.state == ADD_WATCH)
+            text = tr("Zaznaczono: {n} (usunięcie {n_del} w Garminie)  ·  Do wymiany: {n_ready} "
+                      " ·  Podmienione: {n_done}").format(n=len(sel), n_del=n_del, n_ready=n_ready, n_done=n_done + n_add)
+            self.lbl_count.config(text=text + (tr(" (do uzupełnienia: {n})").format(n=n_add) if n_add else ""))
         self.btn_run.config(text=tr("Wymień zaznaczone ({n})").format(n=len(sel)) if sel else tr("Wymień zaznaczone"),
                             state="disabled" if busy or not sel else "normal")
         self.btn_analyze.config(state="disabled" if busy else "normal")
         self.btn_ready.config(state="disabled" if busy else "normal")
         self.btn_stop.config(state="normal" if running else "disabled")
+        self.chk_watch.config(state="disabled" if busy else "normal")
+        self.cmb_effect.config(state="readonly" if self.var_watch.get() and not busy else "disabled")
         rows = [k for k in self.tree.get_children() if self.groups[k].checkable]
         n_on = sum(1 for k in rows if k in self.checked)
         head = self.app.img_off if n_on == 0 else (self.app.img_on if n_on == len(rows) else self.app.img_part)
@@ -317,8 +363,8 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
         g = self.groups.get(key)
         if not g or self.tree.identify_column(event.x) == "#0":
             return
-        rec = self.app.journal.get(g.key)
-        new = list((rec.get("new_ids") or {}).values()) or list(g.covered.values())
+        sent = self.app.journal.get(g.record).get("new_ids") or {}
+        new = [sent[ride_key(e)] for e in g.rides if ride_key(e) in sent] or list(g.covered.values())
         aid = (new[0] if new else None) or (g.delete[0].id if g.delete else None)
         if aid:
             webbrowser.open(ACTIVITY_URL.format(aid))
@@ -334,6 +380,7 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
         g = self.groups.get(key)
         if g:
             g.state = DONE
+            g.replaced = True
             g.notes = []
         if self.tree.exists(key):
             self.tree.item(key, image="", tags=self._row_tags(self.tree.index(key), "muted"))

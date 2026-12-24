@@ -501,7 +501,7 @@ class SettingsDialog(Dialog):
 
         section(tr("Praca w tle"), 11)
         self.var_auto = tk.BooleanVar(value=s.auto_send)
-        ttk.Checkbutton(frm, text=tr("Automatycznie wysyłaj nowe treningi (zamknięcie okna chowa je do zasobnika)"),
+        ttk.Checkbutton(frm, text=tr("Automatycznie wysyłaj nowe treningi (także po zamknięciu okna)"),
                         variable=self.var_auto).grid(row=12, column=0, columnspan=3, sticky="w")
         row = ttk.Frame(frm)
         row.grid(row=13, column=0, columnspan=3, sticky="w", pady=(6, 0))

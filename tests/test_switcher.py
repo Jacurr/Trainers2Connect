@@ -7,17 +7,20 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from fit_signature import FitSummary, read_summary  # noqa: E402
+from fit_merge import _parse  # noqa: E402
+from fit_signature import FitError, FitSummary, read_summary  # noqa: E402
 from garmin_upload import ActivityNotFound, GarminError  # noqa: E402
 from library import Entry  # noqa: E402
+from tests import test_watch_merge as wm  # noqa: E402
 import switcher as sw  # noqa: E402
+import undo  # noqa: E402
 
 T0 = datetime(2025, 3, 10, 18, 0).timestamp()   # czas lokalny 10.03.2025 18:00
 
@@ -29,9 +32,10 @@ def ride(name: str, start: float, minutes: float, hr: int | None = 140, folder: 
 
 
 def act(aid: int, start: float, minutes: float, type_key="indoor_cycling", manufacturer="GARMIN",
-        name="Kolarstwo w pomieszczeniu", device=3503001687, hr=135):
+        name="Kolarstwo w pomieszczeniu", device=3400000001, hr=135):
     return sw.GarminAct(aid, name, type_key, start, start + minutes * 60, device, manufacturer, hr,
-                        {"activityId": aid, "activityName": name})
+                        {"activityId": aid, "activityName": name, "activityType": {"typeKey": type_key},
+                         "startTimeGMT": datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")})
 
 
 def find(groups, key):
@@ -165,6 +169,120 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual([a.id for a in g.delete], [1])
 
 
+class WatchPlanTest(unittest.TestCase):
+    """Tryb „dołącz dane z zegarka”: co wysłać i co usunąć."""
+    D1, D2 = date(2025, 1, 1), date(2025, 12, 31)
+    WATCH = 3400000001
+
+    def plan(self, rides, acts, our_ids=(), watch=True, **kw):
+        g, = sw.build_groups(rides, acts, self.D1, self.D2, set(our_ids), serial=1234567890, watch=watch, **kw)
+        return g
+
+    def sent(self, aid, start, minutes, device=1234567890, name="Zwift - Watopia"):
+        return act(aid, start, minutes, "virtual_ride", name=name, device=device)
+
+    def test_both_rides_take_data_from_one_recording(self):
+        g = self.plan([ride("w.fit", T0, 15), ride("r.fit", T0 + 17 * 60, 40)], [act(1, T0 + 60, 58)])
+        self.assertEqual((g.state, {k: a.id for k, a in g.watch.items()}), (sw.READY, {"w.fit": 1, "r.fit": 1}))
+        self.assertEqual(([a.id for a in g.delete], g.resend), ([1], {}))
+        self.assertTrue(g.default_checked)
+        self.assertEqual(self.plan(g.rides, [act(1, T0 + 60, 58)], watch=False).watch, {})
+
+    def test_ride_sent_by_background_upload_is_sent_again_with_watch_data(self):
+        rides, acts = [ride("a.fit", T0, 60)], [act(1, T0 + 30, 61), self.sent(99, T0, 60, name="Wyścig ligowy")]
+        g = self.plan(rides, acts, {99})
+        self.assertEqual((g.state, g.default_checked), (sw.READY, True))
+        self.assertEqual(sorted(a.id for a in g.delete), [1, 99])
+        self.assertEqual([sw.ride_key(e) for e in g.to_send({})], ["a.fit"])
+        self.assertEqual(g.to_send({"a.fit": 200}), [])                               # połączona już wysłana
+        self.assertEqual(sw.titles_for(g, lambda e: "Zwift - Feed"), {"a.fit": "Wyścig ligowy"})
+        sw.classify(g, False)                                                         # wyłączenie wraca do zwykłej podmiany
+        self.assertEqual((g.state, [a.id for a in g.delete], g.to_send({}), g.resend), (sw.DELETE_ONLY, [1], [], {}))
+        self.assertEqual(sw.titles_for(g, lambda e: "Zwift - Feed"), {"a.fit": "Zwift - Feed"})
+
+    def test_joined_ride_is_done(self):
+        rides = [ride("a.fit", T0, 60)]
+        for merged, ours in (({7}, set()), (set(), set())):                           # z dziennika i wgrana ręcznie
+            g = self.plan(rides, [self.sent(7, T0, 60, device=self.WATCH)], ours, merged=merged)
+            self.assertEqual((g.state, g.delete, g.merged), (sw.DONE, [], {7}))
+            self.assertEqual(self.plan(rides, [self.sent(7, T0, 60, device=self.WATCH)], ours, merged=merged,
+                                       watch=False).state, sw.DONE)
+        for watch in (True, False):                                                   # start z pierwszym punktem jazdy
+            g = self.plan(rides, [self.sent(7, T0 + 8, 59.7, device=self.WATCH)], {555}, watch=watch)
+            self.assertEqual((g.state, g.delete), (sw.DONE, []))
+
+    def test_joined_ride_with_leftovers(self):
+        """Przerwane po wysłaniu połączonej: zostało nagranie i wersja bez danych z zegarka."""
+        rides = [ride("a.fit", T0, 60)]
+        acts = [act(1, T0 + 30, 61), self.sent(99, T0, 60), self.sent(200, T0, 60, device=self.WATCH)]
+        for watch in (True, False):
+            g = self.plan(rides, acts, {99, 200}, merged={200}, watch=watch)
+            self.assertEqual((g.state, sorted(a.id for a in g.delete), g.to_send({})), (sw.DELETE_ONLY, [1, 99], []))
+
+    def test_upload_from_another_tool_is_not_taken_for_joined(self):
+        g = self.plan([ride("a.fit", T0, 60)], [act(1, T0 + 30, 61), self.sent(5, T0, 60, device=555)])
+        self.assertEqual((g.state, sorted(a.id for a in g.delete), g.watch["a.fit"].id), (sw.READY, [1, 5], 1))
+
+    def test_no_recording_means_plain_replacement(self):
+        g = self.plan([ride("a.fit", T0, 60)], [act(2, T0, 60, "virtual_ride", "ZWIFT", "Zwift - Watopia", 38)])
+        self.assertEqual((g.state, g.watch, [a.id for a in g.delete]), (sw.READY, {}, [2]))
+
+    def test_single_merged_upload_is_not_split(self):
+        rides = [ride("w.fit", T0, 15), ride("r.fit", T0 + 17 * 60, 40)]
+        acts = [act(1, T0 + 30, 58), self.sent(99, T0, 57)]
+        g = self.plan(rides, acts, {99})
+        self.assertEqual((g.state, g.watch, [a.id for a in g.delete], g.default_checked), (sw.DELETE_ONLY, {}, [1], False))
+        self.assertTrue(self.plan(rides, acts, {99}, watch=False).default_checked)
+
+    def test_missing_hr_is_no_problem_when_watch_has_it(self):
+        g = self.plan([ride("a.fit", T0, 60, hr=None)], [act(1, T0, 60, hr=130)])
+        self.assertTrue(g.default_checked)
+
+    def saved(self, start, minutes, covers=("a.fit",), aid=1, record="a.fit"):
+        return sw.SavedRecording(aid, "Kolarstwo", "indoor_cycling", start, start + minutes * 60, manufacturer="GARMIN",
+                                 backup=Path("1.zip"), record=record, covers=frozenset(covers))
+
+    def test_replaced_ride_can_take_data_from_backup(self):
+        rides, acts, saved = [ride("a.fit", T0, 60)], [self.sent(99, T0, 60, name="Wyścig")], [self.saved(T0 + 30, 61)]
+        g = self.plan(rides, acts, {99}, saved=saved)
+        self.assertEqual((g.state, g.checkable, g.default_checked), (sw.ADD_WATCH, True, False))
+        self.assertEqual(([a.id for a in g.delete], g.watch["a.fit"].id, g.resend["a.fit"].id), ([99], 1, 99))
+        self.assertEqual(sw.titles_for(g, lambda e: "Zwift - Feed"), {"a.fit": "Wyścig"})
+        self.assertEqual(len(g.notes), 1)                                             # pół minuty bez nagrania to nie uwaga
+        late = self.plan(rides, acts, {99}, saved=[self.saved(T0 + 600, 50)])
+        self.assertIn("10 min", late.notes[0])
+        sw.classify(g, False)
+        self.assertEqual((g.state, g.checkable, g.delete, g.watch), (sw.DONE, False, [], {}))
+
+    def test_backup_is_used_only_where_it_belongs(self):
+        rides, acts = [ride("a.fit", T0, 60)], [self.sent(99, T0, 60)]
+        joined = [self.sent(7, T0, 60, device=self.WATCH)]
+        for saved in (self.saved(T0, 60, covers=("b.fit",)), self.saved(T0 + 7200, 60)):  # inna jazda, inna pora
+            self.assertEqual(self.plan(rides, acts, {99}, saved=[saved]).state, sw.DONE)
+        self.assertEqual(self.plan(rides, joined, saved=[self.saved(T0, 60)], merged={7}).state, sw.DONE)
+        g = self.plan(rides, [], saved=[self.saved(T0, 60)])                          # jazdy nie ma już w Garminie
+        self.assertEqual((g.state, g.watch, g.default_checked), (sw.UPLOAD_ONLY, {}, False))
+        g = self.plan(rides, [act(3, T0, 60), *acts], {99}, saved=[self.saved(T0, 60)])   # nagranie jest w Garminie
+        self.assertEqual((g.state, g.watch["a.fit"].id, g.record), (sw.READY, 3, "a.fit"))
+        g = self.plan(rides, [act(4, T0, 60, "strength_training"), *acts], {99}, saved=[self.saved(T0, 60)])
+        self.assertEqual((g.state, g.watch), (sw.CONFLICT, {}))
+
+    def test_undone_ride_can_be_selected_again(self):
+        rides, acts = [ride("a.fit", T0, 60)], [act(1, T0, 60)]
+        for watch in (True, False):
+            g = self.plan(rides, acts, undone={"a.fit"}, watch=watch)
+            self.assertEqual((g.state, g.checkable, g.default_checked), (sw.UNDONE, True, False))
+            self.assertEqual(([a.id for a in g.delete], list(g.watch)), ([1], ["a.fit"] if watch else []))
+        self.assertFalse(self.plan(rides, [], undone={"a.fit"}).checkable)
+
+    def test_replaced_stay(self):
+        rides, acts = [ride("a.fit", T0, 60)], [act(1, T0, 60)]
+        g = self.plan(rides, acts)
+        g.state, g.replaced = sw.DONE, True
+        sw.classify(g, False)
+        self.assertEqual(g.state, sw.DONE)
+
+
 class JournalTest(unittest.TestCase):
     def test_update_merges_lists_and_persists(self):
         tmp = Path(tempfile.mkdtemp())
@@ -207,10 +325,14 @@ SAMPLE = _sample_fit()
 class FakeGarmin:
     """Atrapa Garmina. `ids` — kolejne ID zwracane przez send (None = Garmin nie podał ID)."""
 
-    def __init__(self, backup_ok=True, ids=(555, 556, 557), find_id=None, gone=()):
+    def __init__(self, backup_ok=True, ids=(555, 556, 557), find_id=None, gone=(), fit=None):
         self.calls = []
         self.backup_ok, self.ids, self.find_id, self.gone = backup_ok, list(ids), find_id, set(gone)
-        self.fit = SAMPLE.read_bytes()
+        self.fit = fit or SAMPLE.read_bytes()
+        self.missing = set()
+
+    def exists(self, aid):
+        return aid not in self.missing
 
     def download_original(self, aid):
         self.calls.append(("backup", aid))
@@ -340,6 +462,205 @@ class ReplaceTest(unittest.TestCase):
         sw.backup_path(self.cfg.backup_dir, self.group.delete[0]).write_bytes(_zip_with(gw.fit))
         self.run_group(gw)
         self.assertNotIn("backup", [c[0] for c in gw.calls])
+
+
+class WatchReplaceTest(unittest.TestCase):
+    """Podmiana z danymi z zegarka na sztucznych plikach (jeden zegarek, dwie jazdy)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.journal = sw.Journal(self.tmp / "journal.json")
+        self.cfg = sw.RunConfig(self.tmp / "out", self.tmp / "bak", 4267, 1234567890)
+        self.logs = []
+
+    def group(self, spans=((0, 300), (400, 600)), sent=(), recording=(-20, 1100)):
+        rides = []
+        for i, (at, n) in enumerate(spans):
+            p = self.tmp / f"{'ab'[i]}.fit"
+            p.write_bytes(wm.ride(at, n))
+            rides.append(Entry(p, p.stat().st_size, wm.START + at, read_summary(p.read_bytes())))
+        acts = [act(1, wm.START + recording[0], recording[1] / 60)]
+        acts += [act(90 + i, wm.START + spans[i][0], spans[i][1] / 60, "virtual_ride", device=1234567890, name=f"Z {i}")
+                 for i in sent]
+        day = datetime.fromtimestamp(wm.START).date()
+        g, = sw.build_groups(rides, acts, day, day, {90, 91}, serial=1234567890, watch=True)
+        return g
+
+    def run_group(self, g, gw):
+        return sw.replace_group(g, gw, self.journal, self.cfg, sw.titles_for(g, lambda e: e.path.stem), self.logs.append)
+
+    def outputs(self):
+        return [_parse(p.read_bytes())[0] for p in sorted((self.tmp / "out").iterdir())]
+
+    def test_two_joined_activities_replace_one_recording(self):
+        gw = FakeGarmin(fit=wm.watch(-20, 1100))
+        self.assertEqual(self.run_group(self.group(), gw), [555, 556])
+        self.assertEqual([c[0] for c in gw.calls], ["backup", "send", "rename", "send", "rename", "delete"])
+        self.assertEqual(self.journal.merged_ids(), {555, 556})
+        for msgs, n in zip(self.outputs(), (301, 601)):
+            recs = [m for m in msgs if m.d.global_num == 20]
+            self.assertEqual((len(recs), recs[0].get(137) is not None, recs[0].get(0) is not None), (n, True, True))
+            self.assertEqual(next(m for m in msgs if m.d.global_num == 0).get(3), wm.SERIAL)
+
+    def test_earlier_uploads_are_replaced_and_backed_up(self):
+        g, gw = self.group(sent=(0, 1)), FakeGarmin(fit=wm.watch(-20, 1100))
+        self.assertEqual(self.run_group(g, gw), [555, 556])
+        self.assertEqual(sorted(c[1] for c in gw.calls if c[0] == "backup"), [1, 90, 91])
+        self.assertEqual(sorted(c[1] for c in gw.calls if c[0] == "delete"), [1, 90, 91])
+        self.assertEqual([c[2] for c in gw.calls if c[0] == "rename"], ["Z 0", "Z 1"])
+        self.assertEqual(len(self.journal.get(g.key)["backups"]), 3)                  # do cofnięcia podmiany
+
+    def test_joined_by_hand_leaves_only_deleting(self):
+        """Dziennik zna wersję bez danych z zegarka, a połączoną wgrano ręcznie obok niej."""
+        g = self.group(((0, 600),), sent=(0,), recording=(-20, 640))
+        self.journal.update(g.key, new_ids={"a.fit": 90}, state="done")
+        joined = act(200, wm.START, 10, "virtual_ride", device=3400000001)
+        day = datetime.fromtimestamp(wm.START).date()
+        g, = sw.build_groups(g.rides, [*g.acts, joined], day, day, {90}, serial=1234567890, watch=True)
+        gw = FakeGarmin(fit=wm.watch(-20, 640))
+        self.assertEqual(self.run_group(g, gw), [200])
+        self.assertEqual(sorted(c for c in gw.calls if c[0] != "backup"), [("delete", 1), ("delete", 90)])
+
+    def test_joining_can_be_undone(self):
+        self.run_group(self.group(sent=(0, 1)), FakeGarmin(fit=wm.watch(-20, 1100)))
+        change, = undo.switch_changes(self.journal.data)
+        self.assertTrue(change.can_undo)
+        gw = FakeGarmin(fit=wm.watch(-20, 1100), ids=(701, 702, 703))
+        self.assertEqual(undo.undo_switch(change, gw, self.journal, self.tmp / "undo", self.logs.append), [701, 702, 703])
+        self.assertEqual([c for c in gw.calls if c[0] == "delete"], [("delete", 555), ("delete", 556)])
+        self.assertEqual(self.journal.undone_keys(), {"a.fit"})
+
+    def test_interrupted_joining_resumes(self):
+        g, gw = self.group(sent=(0, 1)), FakeGarmin(fit=wm.watch(-20, 1100), ids=(555, None))
+        with self.assertRaises(GarminError):
+            self.run_group(g, gw)
+        self.assertNotIn("delete", [c[0] for c in gw.calls])
+        gw = FakeGarmin(fit=wm.watch(-20, 1100), ids=(600,))
+        self.assertEqual(self.run_group(g, gw), [555, 600])
+        self.assertEqual(sorted(c[1] for c in gw.calls if c[0] == "delete"), [1, 90, 91])
+        self.assertEqual([c[0] for c in gw.calls].count("send"), 1)
+
+    # ------------------------------------------------ jazdy podmienione wcześniej bez danych z zegarka
+    DAY = datetime.fromtimestamp(wm.START).date()
+
+    def replaced_earlier(self):
+        """Zwykła podmiana dwóch jazd; zwraca pliki jazd i ich aktywności (555, 556)."""
+        g = self.group()
+        sw.classify(g, False)
+        self.assertEqual(self.run_group(g, FakeGarmin(fit=wm.watch(-20, 1100))), [555, 556])
+        acts = [act(555 + i, sw.ride_span(e)[0], e.summary.elapsed_s / 60, "virtual_ride", device=1234567890, name=f"Z {i}")
+                for i, e in enumerate(g.rides)]
+        return g.rides, acts
+
+    def analyze(self, rides, acts, watch=True):
+        saved = undo.saved_recordings(self.journal.data, [], self.DAY, self.DAY)
+        return sw.build_groups(rides, acts, self.DAY, self.DAY, self.journal.our_ids(), serial=1234567890,
+                               gone=self.journal.deleted_ids(), undone=self.journal.undone_keys(),
+                               merged=self.journal.merged_ids(), watch=watch, saved=saved)
+
+    def test_replaced_rides_get_watch_data_one_by_one(self):
+        rides, acts = self.replaced_earlier()
+        shutil.rmtree(self.tmp / "out")
+        self.cfg.watch_effect = True                                                  # nagranie dwóch jazd: i tak liczy Garmin
+        a, b = self.analyze(rides, acts)
+        self.assertEqual([(g.key, g.record, g.state) for g in (a, b)],
+                         [("a.fit", "a.fit", sw.ADD_WATCH), ("b.fit", "a.fit", sw.ADD_WATCH)])
+        gw = FakeGarmin(fit=wm.ride(400, 600), ids=(700,))
+        self.assertEqual(self.run_group(b, gw), [700])
+        self.assertEqual([c for c in gw.calls if c[0] != "backup"],
+                         [("send", self.sent_name(b), "import"), ("rename", 700, "Z 1"), ("delete", 556)])
+        out, = self.outputs()
+        self.assertEqual(next(m for m in out if m.d.global_num == 0).get(3), wm.SERIAL)
+        self.assertEqual(next(m for m in out if m.d.global_num == 18).get(24), 0)
+        rec = self.journal.get("a.fit")
+        self.assertEqual((rec["new_ids"], rec["merged"], rec["state"]), ({"a.fit": 555, "b.fit": 700}, [700], "done"))
+        self.assertEqual([k for k in self.journal.data], ["a.fit"])
+        new = act(700, acts[1].start, 10, "virtual_ride", device=wm.SERIAL)
+        self.assertEqual([g.state for g in self.analyze(rides, [acts[0], new])], [sw.ADD_WATCH, sw.DONE])
+
+        # cofnięcie przywraca samo nagranie z zegarka, bez wersji jazdy, którą zastąpiła połączona
+        change, = undo.switch_changes(self.journal.data)
+        self.assertEqual(([b.old_id for b in change.backups], change.new_ids), ([1], {"a.fit": 555, "b.fit": 700}))
+
+    def sent_name(self, g):
+        return f"{g.rides[0].out_stem}_zegarek_garmin.fit"
+
+    def test_interrupted_supplement_is_finished_in_the_same_record(self):
+        rides, acts = self.replaced_earlier()
+        b = self.analyze(rides, acts)[1]
+        gw = FakeGarmin(fit=wm.ride(400, 600), ids=(700,))
+        with mock.patch.object(gw, "delete", side_effect=GarminError("limit")), self.assertRaises(GarminError):
+            self.run_group(b, gw)
+        new = act(700, acts[1].start, 10, "virtual_ride", device=wm.SERIAL)
+        for watch in (True, False):
+            g = self.analyze(rides, [*acts, new], watch)[1]
+            self.assertEqual((g.state, [a.id for a in g.delete], g.record), (sw.DELETE_ONLY, [556], "a.fit"))
+        gw = FakeGarmin()
+        self.assertEqual(self.run_group(g, gw), [700])
+        self.assertEqual(gw.calls, [("delete", 556)])
+        self.assertEqual([k for k in self.journal.data], ["a.fit"])
+        self.assertEqual(len(undo.switch_changes(self.journal.data)[0].backups), 1)
+
+    def test_nothing_changes_when_backup_cannot_be_joined(self):
+        rides, acts = self.replaced_earlier()
+        g = self.analyze(rides, acts)[0]
+        g.rides[0].path.write_bytes(wm.ride(0, 300, session=False))
+        gw = FakeGarmin()
+        with self.assertRaises(FitError):
+            self.run_group(g, gw)
+        self.assertEqual([c[0] for c in gw.calls], ["backup"])
+        self.assertEqual(self.journal.get("a.fit")["new_ids"], {"a.fit": 555, "b.fit": 556})
+
+    def test_unreadable_or_distant_backup_is_not_offered(self):
+        rides, acts = self.replaced_earlier()
+        far = date(2020, 1, 1)
+        self.assertEqual(undo.saved_recordings(self.journal.data, [], far, far), [])
+        for p in (self.tmp / "bak").glob("*.zip"):
+            p.write_bytes(b"uszkodzona")
+        self.assertEqual([g.state for g in self.analyze(rides, acts)], [sw.DONE, sw.DONE])
+
+    def test_undone_ride_replaced_again_can_be_undone_again(self):
+        rides, _ = self.replaced_earlier()
+        change, = undo.switch_changes(self.journal.data)
+        undo.undo_switch(change, FakeGarmin(ids=(801,)), self.journal, self.tmp / "undo", self.logs.append)
+        g, = self.analyze(rides, [act(801, wm.START - 20, 1100 / 60)])
+        self.assertEqual((g.state, g.checkable, len(g.watch)), (sw.UNDONE, True, 2))
+        self.assertEqual(self.run_group(g, FakeGarmin(fit=wm.watch(-20, 1100), ids=(901, 902))), [901, 902])
+        change, = undo.switch_changes(self.journal.data)
+        self.assertEqual(([b.old_id for b in change.backups], sorted(change.new_ids.values())), ([801], [901, 902]))
+        gw = FakeGarmin(ids=(950,))
+        self.assertEqual(undo.undo_switch(change, gw, self.journal, self.tmp / "undo", self.logs.append), [950])
+        self.assertEqual([c for c in gw.calls if c[0] == "delete"], [("delete", 901), ("delete", 902)])
+        self.assertTrue({1, 555, 556, 801} <= self.journal.deleted_ids())
+
+    def test_nothing_changes_when_joining_fails(self):
+        g = self.group()
+        g.rides[1].path.write_bytes(wm.ride(400, 600, session=False))                 # druga jazda uszkodzona
+        gw = FakeGarmin(fit=wm.watch(-20, 1100))
+        with self.assertRaises(FitError):
+            self.run_group(g, gw)
+        self.assertEqual([c[0] for c in gw.calls], ["backup"])
+
+    def test_effect_from_watch_only_for_a_recording_of_one_ride(self):
+        self.cfg.watch_effect = True
+        self.run_group(self.group(), FakeGarmin(fit=wm.watch(-20, 1100)))
+        effects = [next(m for m in x if m.d.global_num == 18).get(24) for x in self.outputs()]
+        self.assertEqual(effects, [0, 0])
+        shutil.rmtree(self.tmp / "out")
+        shutil.rmtree(self.tmp / "bak")
+        self.journal = sw.Journal(self.tmp / "journal2.json")
+        self.run_group(self.group(((0, 600),), recording=(-20, 640)), FakeGarmin(fit=wm.watch(-20, 640)))
+        self.assertEqual([next(m for m in x if m.d.global_num == 18).get(24) for x in self.outputs()], [39])
+
+    def test_activity_removed_by_hand_is_not_trusted(self):
+        """Dziennik zna nową aktywność, której już nie ma: nagranie z zegarka nie może zniknąć bez wysłania jazdy."""
+        g = self.group(((0, 600),), recording=(-20, 640))
+        self.journal.update(g.key, new_ids={"a.fit": 777}, state="done")
+        gw = FakeGarmin(fit=wm.watch(-20, 640))
+        gw.missing = {777}
+        self.assertEqual(self.run_group(g, gw), [555])
+        self.assertEqual([c[0] for c in gw.calls], ["backup", "send", "rename", "delete"])
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from pathlib import Path
 from files import write_text
 from i18n import tr
 
-USER_AGENT = "Trainers2Connect/1.0.0"      # MyWhoosh: przedstawiamy się wprost, nie udajemy przeglądarki
+USER_AGENT = "Trainers2Connect/1.1.0"      # MyWhoosh: przedstawiamy się wprost, nie udajemy przeglądarki
 
 
 def _requests():

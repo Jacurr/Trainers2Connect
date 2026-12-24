@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from switcher import CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY
+from switcher import ADD_WATCH, CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY
 
 PAD = "  "   # odstęp od krawędzi kolumny (Treeview nie ma marginesu komórek)
 RENAME_PAUSE_S = 2           # przerwa między zmianami nazw w Garmin Connect
@@ -13,8 +13,9 @@ STATE_TEXT = {
     DELETE_ONLY: "do dokończenia (usunięcie)",
     UPLOAD_ONLY: "bez pary w Garminie",
     DONE: "Podmieniono",
+    ADD_WATCH: "do uzupełnienia",
     CONFLICT: "pominięto — inna aktywność",
-    UNDONE: "pominięto — cofnięta podmiana",
+    UNDONE: "cofnięta podmiana",
 }
 
 

@@ -92,7 +92,7 @@ HELP: list[tuple[str, list[str]]] = [
         "Automatycznie dla nowych aktywności (osobny przełącznik w tym oknie, „Automatycznie zmieniaj nazwy nowych treningów w GC” na pasku głównego okna albo Ustawienia → Praca w tle): "
         "co 30 minut aplikacja sprawdza aktywności z ostatnich 3 dni (do zmiany w Ustawieniach) i sama "
         "zmienia nazwy według tych samych zasad, bez pytania. Działa niezależnie od automatycznego "
-        "wysyłania; gdy jest włączone, zamknięcie okna chowa aplikację do zasobnika. Nowa aktywność trafia "
+        "wysyłania, także po zamknięciu okna. Nowa aktywność trafia "
         "na Stravę kilka minut po Garminie, więc nazwa zmieni się przy następnym sprawdzeniu. Gdy potem "
         "zmienisz nazwę na Stravie, kolejne sprawdzenie przeniesie ją do Garmina (w obrębie tych dni). "
         "Uwaga: nazwa zmieniona ręcznie w Garmin Connect zostanie nadpisana nazwą ze Stravy.",
@@ -119,6 +119,24 @@ HELP: list[tuple[str, list[str]]] = [
         "starej), bez pary w Garminie (tylko wysyłka, domyślnie niezaznaczone), Podmieniono. Uwagi "
         "ostrzegają np., gdy plik jazdy nie ma tętna, a zegarek je zmierzył, albo gdy zegarek nagrał o ponad "
         "30 minut więcej niż trwa jazda (może tam być inny trening) — takich jazd aplikacja nie zaznacza.",
+        "• „Dołącz dane z zegarka”: zamiast samego pliku jazdy do Garmin Connect trafia jazda połączona z nagraniem "
+        "zegarka. Trasa, wysokość, prędkość, dystans, czas i okrążenia są z pliku jazdy, a tętno, moc, kadencja, stamina, "
+        "oddech, Body Battery, temperatura i HRV z zegarka. Sekundy, których zegarek nie nagrał, i krótkie zaniki mocy "
+        "uzupełnia plik jazdy, a różnicę zegarów (do 2 minut) aplikacja wyrównuje według tętna albo mocy. Nagranie "
+        "obejmujące kilka jazd, np. rozgrzewkę i wyścig, daje osobną połączoną aktywność dla każdej z nich.",
+        "• Jazda wysłana wcześniej bez danych z zegarka (np. automatycznie w tle) jest przy tej opcji wysyłana jeszcze raz, "
+        "już połączona; poprzednia wersja i nagranie zegarka są usuwane po zapisaniu kopii. Jazda bez nagrania z "
+        "zegarka jest podmieniana zwykle. Gdy plików nie da się połączyć, stare aktywności zostają nietknięte. "
+        "Scalonej aktywności („Scal i przetwórz”) aplikacja nie rozdziela.",
+        "• Jazdy podmienione wcześniej bez danych z zegarka też można uzupełnić, bez cofania podmiany: nagranie zegarka "
+        "jest w kopii na dysku. Przy włączonej opcji mają status „do uzupełnienia” i są niezaznaczone. "
+        "Zaznaczona jazda jest wysyłana już połączona i zachowuje nazwę, a obecna wersja jest usuwana po zapisaniu kopii "
+        "(razem z komentarzami, polubieniami i zdjęciami dodanymi do niej w Garminie). „Cofnij podmiany…” nadal przywraca nagranie "
+        "z zegarka. Potrzebna jest kopia i plik jazdy na dysku.",
+        "• Połączona aktywność ma podpis zegarka, a nie urządzenia z Ustawień. Efekt treningowy i obciążenie domyślnie "
+        "liczy Garmin po wysłaniu; wybór „z zegarka” przenosi je z nagrania, o ile obejmuje ono tylko tę jedną jazdę. "
+        "Kalorie i utrata wody są szacowane: nagranie dzieli się między jazdy według pracy i czasu. Na początek połącz "
+        "jedną jazdę i sprawdź wynik — zegarki różnych modeli zapisują dane trochę inaczej.",
         "• Jeśli zegarek nagrywał przez północ, a tylko jedna z jazd jest w wybranym okresie, aplikacja wysyła też tę "
         "drugą — inaczej zniknęłaby razem z nagraniem zegarka.",
         "• Każdy krok zapisuje się w dzienniku (journal.json). Po przerwie (błąd, limit zapytań Garmina, "
@@ -135,8 +153,8 @@ HELP: list[tuple[str, list[str]]] = [
         "Connect (jako import, więc nie trafi drugi raz do Stravy) i dostaje dawną nazwę, a dopiero potem "
         "podmienione aktywności są usuwane. Przywrócona aktywność jest w Garmin Connect nowa: dane z zegarka "
         "wracają w całości, ale komentarze, polubienia, zdjęcia, sprzęt i notatki dodane w Garminie — nie. "
-        "Cofniętych jazd analiza już nie proponuje (widać je po zaznaczeniu „Pokaż pominięte”), a automat ich nie "
-        "wysyła.",
+        "Cofniętych jazd analiza sama nie zaznacza, a automat ich nie wysyła. Żeby podmienić taką jazdę jeszcze raz, "
+        "włącz „Pokaż pominięte” i ją zaznacz.",
     ]),
     ("Folder z treningami", [
         "Na górze Ustawień wybierasz, skąd aplikacja bierze pliki .fit Zwift: „z folderu” (zapisane "
@@ -210,8 +228,8 @@ HELP: list[tuple[str, list[str]]] = [
         "• Gdy jesteś zalogowany do Zwifta, aplikacja czeka do 15 minut na nazwę z feedu.",
         "• Gdy wysyłka się nie uda (np. brak internetu), aplikacja próbuje ponownie co ok. 20 minut, najwyżej 6 razy. "
         "Potem — albo od razu, gdy Garmin odrzuci plik — pokazuje powiadomienie i zostawia trening do ręcznej wysyłki.",
-        "• Zamknięcie okna chowa aplikację do zasobnika obok zegara. Prawy klik na ikonie: „Pokaż okno”, "
-        "„Sprawdź nowe treningi teraz”, „Zakończ”.",
+        "• Zamknięcie okna zawsze chowa aplikację do zasobnika obok zegara, także przy wyłączonych automatach. Prawy "
+        "klik na ikonie: „Pokaż okno”, „Sprawdź nowe treningi teraz”, „Zakończ” (dopiero to zamyka aplikację).",
         "• „Uruchamiaj razem z Windows” startuje aplikację od razu w zasobniku — także wersję przenośną "
         "(bez instalacji). Z Windows uruchamia się jedna kopia: jeśli masz zainstalowaną i przenośną, "
         "Ustawienia pokażą, która startuje, i pozwolą przełączyć na tę, którą masz otwartą. Po "

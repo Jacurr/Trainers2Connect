@@ -173,5 +173,30 @@ class EveryTest(unittest.TestCase):
         self.assertFalse(t.pending)
 
 
+class CloseTest(unittest.TestCase):
+    """X chowa aplikację do zasobnika, także gdy nic nie działa w tle."""
+
+    def close(self, auto=False, names=False, available=True, times=1):
+        fake = SimpleNamespace(settings=SimpleNamespace(auto_send=auto, auto_strava_names=names), tray=None, q=queue.Queue(),
+                               _hidden_hint_shown=False, withdraw=mock.Mock(), quit_app=mock.Mock(), _sync_progress=mock.Mock())
+        fake._ensure_tray = lambda: A.App._ensure_tray(fake)
+        with mock.patch.object(background, "Tray", return_value=mock.Mock(available=available)) as tray:
+            for _ in range(times):
+                A.App.on_close(fake)
+        self.assertEqual(tray.call_count, 1)
+        return fake
+
+    def test_hides_with_and_without_background_work(self):
+        for auto, names in ((False, False), (True, False), (False, True), (True, True)):
+            fake = self.close(auto, names, times=2)
+            self.assertEqual((fake.withdraw.call_count, fake.quit_app.call_count), (2, 0))
+            fake.tray.notify.assert_called_once()                       # podpowiedź tylko za pierwszym razem
+
+    def test_quits_when_there_is_no_tray_icon(self):
+        fake = self.close(available=False)
+        fake.withdraw.assert_not_called()
+        fake.quit_app.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

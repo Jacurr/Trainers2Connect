@@ -40,7 +40,7 @@ from library import (FEED_WAIT_S, Entry, History, Names, SummaryCache, auto_cand
 from recycle import send_to_recycle_bin
 from renames import GarminAct, Rename, RenameLog, full_rides, our_rides_from_history, rename_plan, ride_key
 from strava_api import StravaBadClient, StravaClient, StravaError, StravaIndex, StravaNeedsLogin
-from switcher import (CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY, Group, Journal, RunConfig, build_groups,
+from switcher import (ADD_WATCH, CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY, Group, Journal, RunConfig, build_groups,
                       dedupe, replace_group, titles_for)
 from zwift_api import ZwiftBadCredentials, ZwiftClient, ZwiftError, ZwiftNeedsLogin
 from zwift_feed import sync_feed
@@ -48,7 +48,7 @@ from date_picker import DateEntry
 from dialogs import CredentialsDialog, FeedbackDialog, HelpWindow, SettingsDialog, StravaAppDialog
 from names_window import NamesWindow
 from switch_window import SwitchWindow
-from undo import ALREADY, CHANGED, MISSING, RESTORED, revert_name, undo_switch
+from undo import ALREADY, CHANGED, MISSING, RESTORED, revert_name, saved_recordings, undo_switch
 from undo_window import UndoNamesWindow, UndoSwitchWindow
 from ui_common import PAD, RENAME_PAUSE_S, STATE_TEXT, ColumnSorter, parse_day, text_key
 import mywhoosh_login
@@ -56,7 +56,7 @@ from mywhoosh_api import MyWhooshClient
 from feed_common import FeedBadCredentials, FeedError, FeedNeedsLogin
 from i18n import tr
 
-__version__ = "1.0"
+__version__ = "1.1"
 COFFEE_URL = "https://buycoffee.to/jacur"
 # w .exe pliki leżą w sys._MEIPASS, w wersji źródłowej obok app.py
 _BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -984,11 +984,14 @@ class App(tk.Tk):
 
     @property
     def background_on(self) -> bool:
-        """Czy coś ma działać w tle (zamknięcie okna chowa aplikację do zasobnika)."""
+        """Czy coś ma działać w tle (ikona w zasobniku jest wtedy od startu, inaczej od pierwszego zamknięcia okna)."""
         return self.settings.auto_send or self.settings.auto_strava_names
 
     def on_close(self) -> None:
-        if self.background_on and self.tray and self.tray.available:
+        """X zawsze chowa aplikację do zasobnika; kończy ją „Zakończ” w menu ikony. Bez ikony nie byłoby jak wrócić do
+        okna, więc wtedy zamknięcie kończy aplikację."""
+        self._ensure_tray()
+        if self.tray.available:
             self.withdraw()
             self._sync_progress()
             if not self._hidden_hint_shown:
@@ -997,7 +1000,9 @@ class App(tk.Tk):
                     tr("wysyła nowe treningi") if self.settings.auto_send else "",
                     tr("nadaje nazwy ze Stravy") if self.settings.auto_strava_names else "") if x)
                 self.tray.notify(tr("Aplikacja działa w tle i {what}. Ikona jest w zasobniku obok zegara (prawy "
-                                    "klik → Zakończ).").format(what=what))
+                                    "klik → Zakończ).").format(what=what) if what else
+                                 tr("Aplikacja jest w zasobniku obok zegara. Żeby ją zamknąć, kliknij ikonę prawym "
+                                    "przyciskiem i wybierz „Zakończ”."))
             return
         self.quit_app()
 
@@ -1035,7 +1040,7 @@ class App(tk.Tk):
         self._apply_auto()
         if on:
             self.log(tr("Automatyczne wysyłanie włączone: treningi zapisane od teraz będą wysyłane do Garmina "
-                        "(sprawdzanie co {auto_interval_min} min). Zamknięcie okna chowa aplikację do zasobnika. "
+                        "(sprawdzanie co {auto_interval_min} min), także po zamknięciu okna. "
                         "Wcześniejsze niewysłane treningi wyślij ręcznie.").format(auto_interval_min=self.settings.auto_interval_min))
             if not (self.uploader.logged_in or self.uploader.has_saved_tokens()):
                 self.log(tr("Uwaga: zaloguj się do Garmin Connect, inaczej automatyczna wysyłka nie zadziała."))
@@ -1047,9 +1052,6 @@ class App(tk.Tk):
         self.var_auto_names.set(self.settings.auto_strava_names)
         if self.background_on:
             self._ensure_tray()
-        elif self.tray:
-            self.tray.stop()
-            self.tray = None
         self._auto_schedule()
         self._names_auto_schedule(first=True)
         if self._names_win is not None and self._names_win.winfo_exists():
@@ -1067,8 +1069,8 @@ class App(tk.Tk):
         s = self.settings
         if on:
             self.log(tr("Automatyczne nazwy ze Stravy włączone: co {auto_names_interval_min} min aktywności z "
-                        "ostatnich {auto_names_days} dni w Garmin Connect dostają nazwę ze Stravy. "
-                        "Zamknięcie okna chowa aplikację do zasobnika.").format(auto_names_interval_min=s.auto_names_interval_min, auto_names_days=s.auto_names_days))
+                        "ostatnich {auto_names_days} dni w Garmin Connect dostają nazwę ze Stravy, także po "
+                        "zamknięciu okna.").format(auto_names_interval_min=s.auto_names_interval_min, auto_names_days=s.auto_names_days))
             if not (self.strava.logged_in or self.strava.has_saved_tokens()):
                 self.log(tr("Uwaga: połącz się ze Stravą, inaczej automatyczne nazwy nie zadziałają."))
             if not (self.uploader.logged_in or self.uploader.has_saved_tokens()):
@@ -2212,12 +2214,17 @@ class App(tk.Tk):
             self._sync_zwift(rides, max_pages=60, recent_days=None)
         ours, gone = self._switch_known()
         groups = build_groups(entries, acts, d1, d2, ours, self.settings.serial, gone=gone,
-                              undone=self.journal.undone_keys())
+                              undone=self.journal.undone_keys(), merged=self.journal.merged_ids(),
+                              watch=self.settings.switch_watch,
+                              saved=saved_recordings(self.journal.data, self.settings.backup_search_dirs(), d1, d2))
         by = {s: sum(1 for g in groups if g.state == s) for s in STATE_TEXT}  # klucze stanów
         n_del = sum(len(g.delete) for g in groups if g.state in (READY, DELETE_ONLY))
         self.log(tr("Podmiana: do wymiany {x} (usunięcie {n_del} aktywności w Garminie), do dokończenia {x2}, "
-                    "podmienione {x3}, bez pary {x4}, pominięte {x5}. Nic jeszcze nie zmieniono.").format(x=by[READY], n_del=n_del, x2=by[DELETE_ONLY], x3=by[DONE], x4=by[UPLOAD_ONLY], x5=by[CONFLICT] + by[UNDONE]))
-        warn = sum(1 for g in groups if g.checkable and not g.default_checked and g.state != UPLOAD_ONLY)
+                    "podmienione {x3}, bez pary {x4}, pominięte {x5}. Nic jeszcze nie zmieniono.").format(x=by[READY], n_del=n_del, x2=by[DELETE_ONLY], x3=by[DONE] + by[ADD_WATCH], x4=by[UPLOAD_ONLY], x5=by[CONFLICT] + by[UNDONE]))
+        if by[ADD_WATCH]:
+            self.log(tr("Podmiana: jazdy podmienione wcześniej, do których można dołączyć dane z zegarka z kopii: {n} "
+                        "(niezaznaczone).").format(n=by[ADD_WATCH]))
+        warn = sum(1 for g in groups if g.state in (READY, DELETE_ONLY) and not g.default_checked)
         if warn:
             self.log(tr("Uwaga: {warn} jazd z ostrzeżeniem (np. brak tętna w pliku jazdy) nie zaznaczono — sprawdź "
                         "kolumnę Uwagi.").format(warn=warn))
@@ -2236,7 +2243,8 @@ class App(tk.Tk):
             self.q.put(("garmin",))
             return
         s = self.settings
-        rc = RunConfig(s.processed_dir, s.activity_backup_dir, s.product, s.serial, s.garmin_mode)
+        rc = RunConfig(s.processed_dir, s.activity_backup_dir, s.product, s.serial, s.garmin_mode,
+                       watch_effect=s.switch_watch_effect)
         ok = failed = errors_in_row = 0
         for i, g in enumerate(groups):
             if self.stop_event.is_set():
@@ -2254,7 +2262,7 @@ class App(tk.Tk):
                         raise
                     new_ids = replace_group(g, self.uploader, self.journal, rc, titles[g.key], self.log, step=step)
                 # pliki jazd są już w Garmin Connect — główna lista pokaże je jako wysłane
-                done = self.journal.get(g.key).get("new_ids") or {}
+                done = self.journal.get(g.record).get("new_ids") or {}
                 for e in g.rides:
                     aid = done.get(ride_key(e))
                     if aid:
@@ -2444,12 +2452,12 @@ class App(tk.Tk):
             return
         if dlg.saved:
             if self.settings.theme != old_theme:
-                self.log(tr("Motyw: {theme} — zmieni się po ponownym uruchomieniu aplikacji (prawy klik na ikonie "
-                            "w zasobniku → Zakończ albo zamknij okno).").format(
+                self.log(tr("Motyw: {theme} — zmieni się po ponownym uruchomieniu aplikacji (zamknij okno, a potem "
+                            "prawy klik na ikonie w zasobniku → Zakończ).").format(
                     theme=theme.theme_labels().get(self.settings.theme, "")))
             if self.settings.language != old_lang:
-                self.log(tr("Język: {lang} — zmieni się po ponownym uruchomieniu aplikacji (prawy klik na ikonie "
-                            "w zasobniku → Zakończ albo zamknij okno).").format(
+                self.log(tr("Język: {lang} — zmieni się po ponownym uruchomieniu aplikacji (zamknij okno, a potem "
+                            "prawy klik na ikonie w zasobniku → Zakończ).").format(
                     lang=i18n.language_labels().get(self.settings.language, "")))
             self.settings = cfg.Settings.load()
             self.rename_log.set_copy(self.settings.names_backup_path)

@@ -112,7 +112,10 @@ Zwifta nie są zmieniane. Aplikacja pamięta, co już wysłała (kolumna *Status
 ponowną wysyłką.
 
 **Podmiana aktywności w Garmin Connect** zamienia jazdy nagrane równolegle zegarkiem na te same jazdy z plików
-Zwifta albo MyWhoosh: kopia starej aktywności → wysyłka pliku → usunięcie starej (można cofnąć).
+Zwifta albo MyWhoosh: kopia starej aktywności → wysyłka pliku → usunięcie starej (można cofnąć). Z opcją **Dołącz dane z
+zegarka** jazda zachowuje trasę i dystans z pliku, a tętno, moc, staminę, oddech i HRV dostaje z nagrania zegarka
+(`watch_merge.py`); jedno nagranie może objąć kilka jazd. Efekt treningowy i obciążenie liczy Garmin. Jazdy podmienione
+wcześniej można uzupełnić z kopii nagrań, bez cofania podmiany.
 
 Przycisk **Pomoc** (albo F1) otwiera opis wszystkich funkcji.
 
@@ -127,8 +130,8 @@ Przełącznik **Automatycznie przetwarzaj nowe treningi do GC** po prawej stroni
 - Nieudana wysyłka (np. brak internetu) jest ponawiana co ok. 20 min, najwyżej 6 razy; potem — albo od razu, gdy Garmin
   odrzuci plik — powiadomienie, a trening czeka na ręczną wysyłkę. Brak logowania do Garmina oznacza jedno
   powiadomienie zamiast okna logowania.
-- Zamknięcie okna chowa aplikację do zasobnika obok zegara (menu: Pokaż okno, Sprawdź nowe treningi
-  teraz, Zakończ).
+- Zamknięcie okna zawsze chowa aplikację do zasobnika obok zegara, także przy wyłączonym automacie (menu: Pokaż okno,
+  Sprawdź nowe treningi teraz, Zakończ).
 - **Uruchamiaj razem z Windows** dodaje wpis w `HKCU\...\Run` (start z `--tray`, od razu w zasobniku).
   Odinstalowanie usuwa ten wpis.
 - Działa tylko jedna kopia aplikacji: ponowne uruchomienie pokazuje okno już działającej.

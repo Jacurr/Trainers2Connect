@@ -215,10 +215,10 @@ EN: dict[str, str] = {
         "Other — product ID {pid}",
     "Podpis urządzenia: Garmin {name_of} (ID {pid}).":
         "Device signature: Garmin {name_of} (ID {pid}).",
-    "Automatyczne wysyłanie włączone: treningi zapisane od teraz będą wysyłane do Garmina (sprawdzanie co {auto_interval_min} min). Zamknięcie okna chowa aplikację do zasobnika. Wcześniejsze niewysłane treningi wyślij ręcznie.":
-        "Automatic upload on: workouts saved from now on will be sent to Garmin (checking every {auto_interval_min} min). Closing the window hides the app to the tray. Send earlier unsent workouts manually.",
-    "Automatyczne nazwy ze Stravy włączone: co {auto_names_interval_min} min aktywności z ostatnich {auto_names_days} dni w Garmin Connect dostają nazwę ze Stravy. Zamknięcie okna chowa aplikację do zasobnika.":
-        "Automatic Strava names on: every {auto_names_interval_min} min, activities from the last {auto_names_days} days in Garmin Connect get their Strava name. Closing the window hides the app to the tray.",
+    "Automatyczne wysyłanie włączone: treningi zapisane od teraz będą wysyłane do Garmina (sprawdzanie co {auto_interval_min} min), także po zamknięciu okna. Wcześniejsze niewysłane treningi wyślij ręcznie.":
+        "Automatic upload on: workouts saved from now on will be sent to Garmin (checking every {auto_interval_min} min), also after you close the window. Send earlier unsent workouts manually.",
+    "Automatyczne nazwy ze Stravy włączone: co {auto_names_interval_min} min aktywności z ostatnich {auto_names_days} dni w Garmin Connect dostają nazwę ze Stravy, także po zamknięciu okna.":
+        "Automatic Strava names on: every {auto_names_interval_min} min, activities from the last {auto_names_days} days in Garmin Connect get their Strava name, also after you close the window.",
     "Wysłano do Garmin Connect: ":
         "Sent to Garmin Connect: ",
     "Nie udało się wysłać nowego treningu — zaloguj się do Garmin Connect.":
@@ -261,6 +261,8 @@ EN: dict[str, str] = {
         "Zwift: could not fetch names ({e}).",
     "Strava: {e}":
         "Strava: {e}",
+    "Aplikacja jest w zasobniku obok zegara. Żeby ją zamknąć, kliknij ikonę prawym przyciskiem i wybierz „Zakończ”.":
+        "The app is in the tray next to the clock. To close it, right-click the icon and choose “Quit”.",
     "Aplikacja działa w tle i {what}. Ikona jest w zasobniku obok zegara (prawy klik → Zakończ).":
         "The app keeps running in the background and {what}. The icon is in the tray next to the clock (right-click → Quit).",
     "Nazwy ze Stravy w Garmin Connect: {names}":
@@ -305,10 +307,10 @@ EN: dict[str, str] = {
         "error — see the log",
     "{MAX_ERRORS_IN_ROW} błędy z rzędu — przerywam, żeby nie pogarszać sytuacji.":
         "{MAX_ERRORS_IN_ROW} errors in a row — stopping so as not to make things worse.",
-    "Motyw: {theme} — zmieni się po ponownym uruchomieniu aplikacji (prawy klik na ikonie w zasobniku → Zakończ albo zamknij okno).":
-        "Theme: {theme} — it will change after restarting the app (right-click the tray icon → Quit, or close the window).",
-    "Język: {lang} — zmieni się po ponownym uruchomieniu aplikacji (prawy klik na ikonie w zasobniku → Zakończ albo zamknij okno).":
-        "Language: {lang} — it will change after restarting the app (right-click the tray icon → Quit, or close the window).",
+    "Motyw: {theme} — zmieni się po ponownym uruchomieniu aplikacji (zamknij okno, a potem prawy klik na ikonie w zasobniku → Zakończ).":
+        "Theme: {theme} — it will change after restarting the app (close the window, then right-click the tray icon → Quit).",
+    "Język: {lang} — zmieni się po ponownym uruchomieniu aplikacji (zamknij okno, a potem prawy klik na ikonie w zasobniku → Zakończ).":
+        "Language: {lang} — it will change after restarting the app (close the window, then right-click the tray icon → Quit).",
     " (nowe nazwy: {changed}).":
         " (new names: {changed}).",
     "Błąd: {e}":
@@ -436,8 +438,8 @@ EN: dict[str, str] = {
         "Import — Garmin will not forward the activity to Strava (recommended)",
     "Zwykły upload — jak przez stronę; może trafić do Stravy jako duplikat":
         "Regular upload — like the website; may reach Strava as a duplicate",
-    "Automatycznie wysyłaj nowe treningi (zamknięcie okna chowa je do zasobnika)":
-        "Automatically send new workouts (closing the window hides the app to the tray)",
+    "Automatycznie wysyłaj nowe treningi (także po zamknięciu okna)":
+        "Automatically send new workouts (also after you close the window)",
     "Sprawdzaj folder co":
         "Check the folder every",
     "min":
@@ -908,8 +910,8 @@ EN: dict[str, str] = {
         "undone earlier",
     "Cofnij podmiany…":
         "Undo replacements…",
-    "podmianę cofnięto — jazda zostaje z aktywnością z zegarka":
-        "replacement undone — the ride keeps the watch activity",
+    "podmianę cofnięto — zaznacz jazdę, jeśli chcesz podmienić ją jeszcze raz":
+        "replacement undone — select the ride if you want to replace it again",
     "w kopii nie ma pliku FIT":
         "there is no FIT file in the backup",
     "brak kopii na dysku: {path} — nic nie zmieniono":
@@ -956,8 +958,8 @@ EN: dict[str, str] = {
         "To undo: {n_all}  ·  listed: {n_vis}  ·  selected: {n}",
     "Cofnij zaznaczone ({n})":
         "Undo selected ({n})",
-    "pominięto — cofnięta podmiana":
-        "skipped — replacement undone",
+    "cofnięta podmiana":
+        "replacement undone",
     # pliki .fit z feedu Zwifta
     'Pliki .fit Zwift':
         'Zwift .fit files',
@@ -1205,4 +1207,65 @@ EN: dict[str, str] = {
         "Garmin did not confirm the activity restored from backup {name} — the replacement activities are left untouched.",
     "zegarek":
         "watch",
+    # podmiana z danymi z zegarka
+    "Dołącz dane z zegarka":
+        "Add watch data",
+    "tętno, moc, stamina, oddech i HRV z nagrania, trasa i dystans z pliku jazdy":
+        "heart rate, power, stamina, respiration and HRV from the recording, route and distance from the ride file",
+    "Efekt treningowy i obciążenie":
+        "Training effect and load",
+    "liczy Garmin":
+        "calculated by Garmin",
+    "z zegarka":
+        "from the watch",
+    "\n\nDo {n} jazd zostaną dołączone dane z zegarka — taka aktywność ma podpis zegarka, a nie urządzenia z Ustawień. Efekt treningowy i obciążenie: {effect}.":
+        "\n\nWatch data will be added to {n} rides — such an activity is signed as the watch, not as the device from Settings. Training effect and load: {effect}.",
+    "wysłana wcześniej":
+        "uploaded earlier",
+    "z danymi z zegarka":
+        "with watch data",
+    "z danymi z zegarka: {n} z {m} jazd":
+        "with watch data: {n} of {m} rides",
+    "zastąpi wersję wysłaną wcześniej bez tych danych":
+        "will replace the version uploaded earlier without this data",
+    "bez nagrania z zegarka — zwykła podmiana":
+        "no watch recording — plain replacement",
+    "! jazdy wysłane jako jedna scalona aktywność — danych z zegarka nie da się dołączyć, a nagranie zostałoby usunięte (domyślnie niezaznaczone)":
+        "! rides uploaded as a single merged activity — watch data can’t be added, and the recording would be deleted (not selected by default)",
+    "do uzupełnienia":
+        "watch data available",
+    "nagranie jest w kopii — jazda z danymi z zegarka zastąpi obecną wersję":
+        "the recording is in the backup — the ride with watch data will replace the current version",
+    "zegarek nie objął {n} min jazdy":
+        "the watch missed {n} min of the ride",
+    " (do uzupełnienia: {n})":
+        " (watch data available: {n})",
+    "\n\nW tym jazdy podmienione wcześniej: {n}. Nowa wersja zastąpi obecną i zachowa jej nazwę, ale komentarze, polubienia i zdjęcia dodane do obecnej przepadną.":
+        "\n\nRides replaced earlier among them: {n}. The new version replaces the current one and keeps its name, but comments, likes and photos added to the current one will be lost.",
+    "Podmiana: jazdy podmienione wcześniej, do których można dołączyć dane z zegarka z kopii: {n} (niezaznaczone).":
+        "Replacement: rides replaced earlier that can get watch data from backups: {n} (not selected).",
+    "łączenie z danymi z zegarka…":
+        "adding watch data…",
+    "  {name}: dołączono dane z zegarka (z pliku jazdy uzupełniono {filled} s bez nagrania i {dropouts} s zaniku mocy)":
+        "  {name}: watch data added (filled in from the ride file: {filled} s without a recording and {dropouts} s of power dropouts)",
+    "nagranie z zegarka obejmuje więcej niż tę jazdę — efekt treningowy i obciążenie policzy Garmin":
+        "the watch recording covers more than this ride — Garmin will calculate the training effect and load",
+    "nie udało się dołączyć danych z zegarka ({ex}) — stare aktywności zostają nietknięte. Żeby podmienić jazdę bez tych danych, wyłącz „Dołącz dane z zegarka”.":
+        "could not add watch data ({ex}) — the old activities are left untouched. To replace the ride without this data, turn off “Add watch data”.",
+    "nagranie nie pochodzi z urządzenia Garmin":
+        "the recording does not come from a Garmin device",
+    "nieznany układ nagrania z zegarka":
+        "unknown layout of the watch recording",
+    "plik jazdy nie ma podsumowania":
+        "the ride file has no summary",
+    "w pliku nie ma punktów jazdy":
+        "the file has no ride data points",
+    "nagranie z zegarka nie obejmuje tej jazdy":
+        "the watch recording does not cover this ride",
+    "zegarek i plik jazdy różnią się o {n} s — dane przesunięto":
+        "the watch and the ride file differ by {n} s — the data has been shifted",
+    "tętno z zegarka i z pliku jazdy różni się średnio o {n} — sprawdź, czy to ten sam trening":
+        "heart rate from the watch and from the ride file differs by {n} on average — check that it is the same workout",
+    "zegarek nie nagrał {n} min tej jazdy — tętno, moc i kadencja są tam z pliku jazdy":
+        "the watch did not record {n} min of this ride — heart rate, power and cadence come from the ride file there",
 }

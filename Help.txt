@@ -1,4 +1,4 @@
-﻿Trainers2Connect 1.0 — Help
+﻿Trainers2Connect 1.1 — Help
 ===========================
 
 What the app is for
@@ -115,11 +115,10 @@ Client ID and Callback Domain.
 Automatically for new activities (a separate switch in this window, “Automatically rename new
 workouts in GC” on the main window bar, or Settings → Background): every 30 minutes the app checks
 activities from the last 3 days (adjustable in Settings) and renames them by the same rules, without
-asking. It works independently of automatic uploading; while it is on, closing the window hides the
-app to the system tray. A new activity reaches Strava a few minutes after Garmin, so its name
-changes at the next check. If you later rename it on Strava, the next check carries the new name
-over to Garmin (within those days). Note: a name you changed by hand in Garmin Connect will be
-overwritten with the Strava name.
+asking. It works independently of automatic uploading, also after you close the window. A new
+activity reaches Strava a few minutes after Garmin, so its name changes at the next check. If you
+later rename it on Strava, the next check carries the new name over to Garmin (within those days).
+Note: a name you changed by hand in Garmin Connect will be overwritten with the Strava name.
 
 Strava API limit: 100 requests per 15 minutes and 1000 per day — one check uses one request for
 every 200 activities.
@@ -148,6 +147,29 @@ or MyWhoosh files, signed as the selected Garmin device.
     Replaced. Notes warn you e.g. when the ride file has no heart rate but the watch recorded it, or
     when the watch recorded over 30 minutes more than the ride lasted (it may contain another
     workout) — the app doesn’t select such rides.
+  • “Add watch data”: instead of the ride file alone, Garmin Connect gets the ride joined with the
+    watch recording. Route, elevation, speed, distance, time and laps come from the ride file; heart
+    rate, power, cadence, stamina, respiration, Body Battery, temperature and HRV come from the
+    watch. Seconds the watch did not record and short power dropouts are filled in from the ride
+    file, and a clock difference (up to 2 minutes) is corrected using heart rate or power. A
+    recording that covers several rides, e.g. a warm-up and a race, gives a separate joined activity
+    for each of them.
+  • With this option, a ride uploaded earlier without watch data (e.g. automatically in the
+    background) is uploaded again, now joined; the previous version and the watch recording are
+    deleted once their backups are saved. A ride without a watch recording is replaced as usual. If
+    the files can’t be joined, the old activities are left untouched. The app does not split a
+    merged activity (“Merge and process”).
+  • Rides replaced earlier without watch data can get it too, without undoing the replacement: the
+    watch recording is in the backup on disk. With the option on, they have the status “watch data
+    available” and are not selected. A selected ride is uploaded already joined and keeps its name;
+    the current version is deleted once its backup is saved (together with comments, likes and
+    photos added to it in Garmin). “Undo replacements…” still restores the watch recording. The
+    backup and the ride file must be on disk.
+  • A joined activity is signed as the watch, not as the device from Settings. By default Garmin
+    calculates the training effect and load after the upload; choosing “from the watch” copies them
+    from the recording, provided it covers only that one ride. Calories and sweat loss are
+    estimates: the recording is divided between rides by work and time. Join one ride first and
+    check the result — different watch models store data slightly differently.
   • If the watch was recording past midnight and only one of the rides is in the selected period,
     the app uploads the other one too — otherwise it would disappear together with the watch
     recording.
@@ -166,8 +188,8 @@ or MyWhoosh files, signed as the selected Garmin device.
     Garmin Connect from the backup (as an import, so it will not reach Strava a second time) and
     gets its old name, and only then are the replacement activities deleted. The restored activity
     is new in Garmin Connect: the watch data comes back in full, but comments, likes, photos, gear
-    and notes added in Garmin do not. Undone rides are no longer offered by the analysis (tick “Show
-    skipped” to see them) and are not uploaded automatically.
+    and notes added in Garmin do not. The analysis does not select undone rides and they are not
+    uploaded automatically. To replace such a ride again, turn on “Show skipped” and select it.
 
 Workouts folder
 ---------------
@@ -257,8 +279,9 @@ uploads new workouts to Garmin by itself, with a Windows notification.
   • If an upload fails (e.g. no internet), the app tries again about every 20 minutes, up to 6
     times. After that — or right away if Garmin rejects the file — it shows a notification and
     leaves the workout for you to send by hand.
-  • Closing the window hides the app to the system tray next to the clock. Right-click the icon:
-    “Show window”, “Check for new workouts now”, “Quit”.
+  • Closing the window always hides the app to the system tray next to the clock, even with the
+    automatic options off. Right-click the icon: “Show window”, “Check for new workouts now”, “Quit”
+    (only this closes the app).
   • “Start with Windows (straight to the tray)” starts the app directly in the tray — the portable
     version (no installation) too. Only one copy starts with Windows: if you have both the installed
     and the portable version, Settings show which one starts and let you switch to the one you have
