@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import queue
 import sys
@@ -18,7 +17,6 @@ from tkinter import font as tkfont
 
 import devices
 import i18n
-import migrate
 import settings as cfg
 import theme
 from fit_merge import merge_fit
@@ -2324,9 +2322,6 @@ class App(tk.Tk):
             self._switch_win.lift()
             return
         if self.journal is None:
-            if cfg.import_switcher_journal():
-                self.log(tr("Podmiana: przejęto dziennik z Zwift2GarminSwitcher (jazdy już podmienione zostają "
-                            "rozpoznane)."))
             self.journal = Journal(cfg.JOURNAL_PATH)
         if not self.blocked and self._switch_range != self.default_range():
             self.sw_groups = []                          # jw. — analiza innego okresu
@@ -2358,15 +2353,10 @@ class App(tk.Tk):
         return name if label == "Zwift" or name.lower().startswith(label.lower()) else f"{label}: {name}"
 
     def _switch_known(self) -> tuple[set[int], set[int]]:
-        """(nasze aktywności, usunięte przez nas): dziennik podmian, dziennik Switchera (jeśli nadal
-        używany) i aktywności wysłane przez Trainers2Connect (historia)."""
+        """(nasze aktywności, usunięte przez nas): dziennik podmian i aktywności wysłane przez
+        Trainers2Connect (historia)."""
         ours = set(self.journal.our_ids()) | set(our_rides_from_history(self.history.data))
-        gone = set(self.journal.deleted_ids())
-        if cfg.SWITCHER_JOURNAL.exists():
-            other = Journal(cfg.SWITCHER_JOURNAL)
-            ours |= other.our_ids()
-            gone |= other.deleted_ids()
-        return ours, gone
+        return ours, set(self.journal.deleted_ids())
 
     def start_switch_analyze(self, d1: date, d2: date) -> None:
         self._switch_range = (d1, d2)
@@ -2680,32 +2670,6 @@ def _redirect_output_if_frozen() -> None:
         sys.stderr = sys.stderr or log
 
 
-def _move_old_data() -> bool:
-    """Dane sprzed zmiany nazwy aplikacji (migrate.py). False — trzeba zakończyć, komunikat już był."""
-    if not migrate.needed():
-        return True
-    try:
-        i18n.set_language(json.loads((migrate.OLD_APP_DIR / "config.json").read_text(encoding="utf-8"))["language"])
-    except (OSError, ValueError, KeyError, TypeError):
-        i18n.set_language(cfg.Settings().language)
-    if background.old_version_running():
-        error = tr("Działa jeszcze stara wersja (Zwift2Garmin). Zamknij ją — także ikonę przy zegarze — i uruchom "
-                   "Trainers2Connect ponownie.")
-    else:
-        try:
-            migrate.run()
-            return True
-        except (OSError, ValueError) as e:
-            error = tr("Nie udało się przenieść ustawień ze starej wersji:\n{e}\n\nNic nie zostało usunięte. Zamknij "
-                       "programy korzystające z folderu {folder} i spróbuj ponownie.").format(
-                e=e, folder=migrate.OLD_APP_DIR)
-    root = tk.Tk()
-    root.withdraw()
-    messagebox.showwarning("Trainers2Connect", error, parent=root)
-    root.destroy()
-    return False
-
-
 def main() -> None:
     if mywhoosh_login.LOGIN_ARG in sys.argv[1:]:      # osobny proces z oknem logowania, bez głównego okna
         _redirect_output_if_frozen()
@@ -2716,13 +2680,7 @@ def main() -> None:
     if not instance.first:
         instance.wake_first()     # aplikacja już działa (np. w zasobniku) — pokaż jej okno
         return
-    if not _move_old_data():
-        return
     _redirect_output_if_frozen()
-    try:
-        background.migrate_autostart()
-    except OSError:
-        pass                      # autostart można włączyć ponownie w Ustawieniach
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)

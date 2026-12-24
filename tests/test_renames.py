@@ -230,21 +230,6 @@ class HelpersTest(unittest.TestCase):
         broken = Entry(Path("x.fit"), 10, T0, None, "błąd")
         self.assertEqual([e.path.name for e in full_rides([short, broken, ride("ok.fit", T0, 60)])], ["ok.fit"])
 
-    def test_switcher_journal_imported_once(self):
-        import settings as cfg
-        tmp = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp, True)
-        src = tmp / "sw" / "journal.json"
-        src.parent.mkdir()
-        src.write_text('{"a.fit": {"new_ids": {"a.fit": 5}, "deleted": [1]}}', encoding="utf-8")
-        with mock.patch.multiple(cfg, APP_DIR=tmp / "z2g", JOURNAL_PATH=tmp / "z2g" / "journal.json",
-                                 SWITCHER_JOURNAL=src):
-            self.assertTrue(cfg.import_switcher_journal())
-            self.assertFalse(cfg.import_switcher_journal())      # już jest — nie nadpisuje
-        import switcher as sw
-        j = sw.Journal(tmp / "z2g" / "journal.json")
-        self.assertEqual((j.our_ids(), j.deleted_ids()), ({5}, {1}))
-
     def test_rename_log_keeps_first_old_name(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)

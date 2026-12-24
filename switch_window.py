@@ -1,4 +1,4 @@
-"""Okno „Podmiana aktywności w Garmin Connect” (dawniej Zwift2GarminSwitcher)."""
+"""Okno „Podmiana aktywności w Garmin Connect”."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ SW_COLUMNS = ("date", "zwift", "info", "garmin", "status", "notes")
 
 class SwitchWindow(ProgressMixin, tk.Toplevel):
     """Podmiana w Garmin Connect jazd nagranych zegarkiem na te same jazdy z plików Zwifta
-    albo MyWhoosh (dawniej Zwift2GarminSwitcher): kopia oryginału → wysyłka pliku jazdy → usunięcie starej."""
+    albo MyWhoosh: kopia oryginału → wysyłka pliku jazdy → usunięcie starej."""
 
     def __init__(self, app: App) -> None:
         super().__init__(app)

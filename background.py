@@ -11,7 +11,6 @@ from pathlib import Path
 from i18n import tr
 
 APP_ID = "Trainers2Connect"          # autostart, blokada drugiej kopii, pasek zadań
-OLD_APP_ID = "Zwift2Garmin"          # to samo sprzed zmiany nazwy aplikacji
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 TRAY_ARG = "--tray"
 RESTART_ARG = "--restart"
@@ -49,17 +48,6 @@ class SingleInstance:
 
     def show_requested(self) -> bool:
         return bool(self._event) and _k32.WaitForSingleObject(ctypes.c_void_p(self._event), 0) == 0
-
-
-def old_version_running() -> bool:
-    """Działa wersja sprzed zmiany nazwy — nie wolno wtedy przenosić jej danych."""
-    if not _k32:
-        return False
-    _k32.OpenMutexW.restype = ctypes.c_void_p
-    h = _k32.OpenMutexW(0x00100000, False, f"Local\\{OLD_APP_ID}_instance")     # SYNCHRONIZE
-    if h:
-        _k32.CloseHandle(ctypes.c_void_p(h))
-    return bool(h)
 
 
 # ------------------------------------------------------------------ zasobnik
@@ -138,12 +126,12 @@ def spawn_restart() -> bool:
 APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
 
-def autostart_command(name: str = APP_ID) -> str | None:
+def autostart_command() -> str | None:
     """Polecenie zapisane w autostarcie Windows (None — autostart wyłączony)."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            return str(winreg.QueryValueEx(k, name)[0])
+            return str(winreg.QueryValueEx(k, APP_ID)[0])
     except OSError:
         return None
 
@@ -176,13 +164,13 @@ def autostart_is_this_copy() -> bool | None:
         return False
 
 
-def autostart_blocked_by_windows(name: str = APP_ID) -> bool:
+def autostart_blocked_by_windows() -> bool:
     """Windows (Ustawienia → Aplikacje → Uruchamianie) wyłączył wpis — wtedy pierwszy bajt
     wartości w StartupApproved\\Run jest nieparzysty (0x03), włączony to 0x02."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY) as k:
-            data = winreg.QueryValueEx(k, name)[0]
+            data = winreg.QueryValueEx(k, APP_ID)[0]
         return isinstance(data, (bytes, bytearray)) and len(data) > 0 and data[0] & 1 == 1
     except OSError:
         return False
@@ -202,20 +190,6 @@ def repair_autostart() -> bool:
         return True
     except OSError:
         return False
-
-
-def migrate_autostart() -> None:
-    """Wpis autostartu sprzed zmiany nazwy → nowy wpis. Stary program (Zwift2Garmin.exe) zastępuje ta kopia."""
-    import winreg
-    old = autostart_command(OLD_APP_ID)
-    if old is None:
-        return
-    if autostart_command() is None and not autostart_blocked_by_windows(OLD_APP_ID):
-        target = command_target(old)
-        keep = target is not None and target.name.lower() != f"{OLD_APP_ID}.exe".lower() and target.exists()
-        set_autostart(True, old if keep else None)
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-        winreg.DeleteValue(k, OLD_APP_ID)
 
 
 def set_autostart(enabled: bool, command: str | None = None) -> None:

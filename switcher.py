@@ -12,8 +12,7 @@ Bez okna — logika do testów:
 Kolejność w replace_group jest celowa: stare aktywności usuwamy dopiero wtedy, gdy mamy ich
 kopię na dysku i gdy Garmin potwierdził nową aktywność (znamy jej ID).
 
-Przeniesione z Zwift2GarminSwitcher (okno „Podmiana aktywności w Garmin Connect”). Zmiana nazw
-(Zwift/Strava) jest w renames.py.
+Okno „Podmiana aktywności w Garmin Connect” jest w switch_window.py, a zmiana nazw (Zwift/Strava) w renames.py.
 """
 
 from __future__ import annotations
@@ -416,8 +415,7 @@ def _classify(g: Group) -> None:
 
 # ----------------------------------------------------------------- dziennik
 class Journal:
-    """%USERPROFILE%\\.trainers2connect\\journal.json — klucz: nazwa pierwszego pliku Zwifta.
-    Przy pierwszym użyciu kopiowany z Zwift2GarminSwitcher (settings.import_switcher_journal)."""
+    """%USERPROFILE%\\.trainers2connect\\journal.json — klucz: nazwa pierwszego pliku Zwifta."""
 
     def __init__(self, path: Path):
         self.path = path

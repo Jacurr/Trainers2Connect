@@ -1,6 +1,6 @@
 **Polski** · English version below
 
-Trainers2Connect (dawniej Zwift2Garmin) wysyła treningi ze Zwifta i MyWhoosh do Garmin Connect jako nagrane wybranym urządzeniem Garmin, dzięki czemu zaliczają się wyzwania i odznaki. Moc, tętno, kadencja, prędkość i trasa pozostają bez zmian, a zawartość oryginalnych plików nie jest zmieniana.
+Trainers2Connect wysyła treningi ze Zwifta i MyWhoosh do Garmin Connect jako nagrane wybranym urządzeniem Garmin, dzięki czemu zaliczają się wyzwania i odznaki. Moc, tętno, kadencja, prędkość i trasa pozostają bez zmian, a zawartość oryginalnych plików nie jest zmieniana.
 
 ### Nowości w 1.2
 
@@ -41,7 +41,6 @@ Wymagany jest Windows 10 lub 11 (64-bit).
 
 ### Zanim zaczniesz
 
-- **Masz już Zwift2Garmin?** Zainstaluj nową wersję na starą. Ustawienia, logowania i historia zostają.
 - **Wyłącz bezpośrednie połączenie Zwift → Garmin Connect** (i innych platform, jeśli je masz), inaczej każdy trening pojawi się dwa razy.
 - **Lista pokazuje na początku ostatnie 30 dni.** Starsze treningi zobaczysz po zmianie okresu nad listą i kliknięciu *Odśwież*.
 - **Podmianę zacznij od jednej jazdy** i sprawdź wynik. Usunięta aktywność wraca z kopii jako nowa, bez komentarzy, polubień, zdjęć, sprzętu i notatek.
@@ -63,7 +62,7 @@ To niezależny projekt, niezwiązany z firmami Garmin, Zwift, MyWhoosh ani Strav
 
 ## English
 
-Trainers2Connect (formerly Zwift2Garmin) uploads your Zwift and MyWhoosh workouts to Garmin Connect as if recorded by the Garmin device you choose, so challenges and badges count. Power, heart rate, cadence, speed and route stay unchanged, and the contents of the original files are not changed.
+Trainers2Connect uploads your Zwift and MyWhoosh workouts to Garmin Connect as if recorded by the Garmin device you choose, so challenges and badges count. Power, heart rate, cadence, speed and route stay unchanged, and the contents of the original files are not changed.
 
 ### New in 1.2
 
@@ -104,7 +103,6 @@ Requires Windows 10 or 11 (64-bit).
 
 ### Before you start
 
-- **Already using Zwift2Garmin?** Install the new version over it. Settings, logins and history are kept.
 - **Turn off the direct Zwift → Garmin Connect connection** (and those of other platforms, if you use them), otherwise every workout will appear twice.
 - **The list starts with the last 30 days.** To see older workouts, change the period above the list and click *Refresh*.
 - **Replace a single ride first** and check the result. A deleted activity comes back from the backup as a new one, without comments, likes, photos, gear and notes.

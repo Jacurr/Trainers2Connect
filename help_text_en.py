@@ -145,9 +145,8 @@ HELP_EN: list[tuple[str, list[str]]] = [
         "• If the watch was recording past midnight and only one of the rides is in the selected period, the app uploads "
         "the other one too — otherwise it would disappear together with the watch recording.",
         "• Every step is recorded in a journal (journal.json). After an interruption (an error, Garmin’s "
-        "request limit, closing the app) the next analysis shows the ride as “to finish (deletion)”. On "
-        "first use the app takes over the journal from Zwift2GarminSwitcher, so rides "
-        "replaced earlier are recognized. Activities uploaded by Trainers2Connect are not deleted either.",
+        "request limit, closing the app) the next analysis shows the ride as “to finish (deletion)”. "
+        "Activities uploaded by Trainers2Connect are not deleted.",
         "• Deleting in Garmin Connect can’t be undone — you can only import the backup. Garmin’s past "
         "metrics (training load, training effect, VO2max) may not be recalculated. Gear, description and "
         "photos of the old activity are not carried over. Replace one ride first and check the result "

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from files import write_text
 from fit_signature import DEFAULT_PRODUCT, DEFAULT_SERIAL
 
 APP_NAME = "Trainers2Connect"
-APP_DIR = Path.home() / ".trainers2connect"      # dane ze starego .zwift2garmin przenosi migrate.py
+APP_DIR = Path.home() / ".trainers2connect"
 CONFIG_PATH = APP_DIR / "config.json"
 GARMIN_TOKENS = APP_DIR / "garmin_tokens.json"
 HISTORY_PATH = APP_DIR / "history.json"
@@ -26,9 +25,6 @@ MYWHOOSH_TOKENS = APP_DIR / "mywhoosh_tokens.json"
 OTHER_SOURCES = ("mywhoosh",)                    # źródła poza Zwiftem; pola ustawień: <klucz>_on, _since, _dir
 RENAMES_PATH = APP_DIR / "renames.json"
 JOURNAL_PATH = APP_DIR / "journal.json"          # dziennik podmian aktywności
-# Zwift2GarminSwitcher — z niego przejmujemy dziennik podmian; jego kopie nadal służą do cofania
-SWITCHER_DIR = Path.home() / ".zwift2garminswitcher"
-SWITCHER_JOURNAL = SWITCHER_DIR / "journal.json"
 # podfoldery folderu na przetworzone pliki i kopie zapasowe (stałe — niezależne od języka aplikacji)
 PROCESSED_SUBDIR = "Przetworzone pliki"
 ACTIVITY_BACKUP_SUBDIR = "Kopie aktywności"
@@ -75,35 +71,13 @@ def _only_old_exists() -> bool:
     return not Path(default_activities_dir()).is_dir() and Path(default_old_activities_dir()).is_dir()
 
 
-def _switcher_setting(key: str):
-    try:
-        return json.loads((SWITCHER_DIR / "config.json").read_text(encoding="utf-8")).get(key)
-    except (OSError, ValueError, AttributeError):
-        return None
-
-
 def old_backup_dirs() -> list[Path]:
-    """Dawne foldery kopii aktywności (Zwift2GarminSwitcher i „Kopie z Garmina”). Także po przeniesieniu
-    Dokumentów, np. z OneDrive — dziennik podmian ma wtedy nieaktualne ścieżki."""
+    """Dawne foldery kopii aktywności („Kopie z Garmina”). Także po przeniesieniu Dokumentów, np. z OneDrive —
+    dziennik podmian ma wtedy nieaktualne ścieżki."""
     home = Path.home()
     docs = [documents_dir(), home / "Documents", home / "Dokumenty",
             home / "OneDrive" / "Documents", home / "OneDrive" / "Dokumenty"]
-    own = _switcher_setting("backup_dir")
-    return ([Path(own)] if own else []) + [d / app / "Kopie z Garmina" for d in docs
-                                           for app in ("Zwift2GarminSwitcher", "Zwift2Garmin", APP_NAME)]
-
-
-def import_switcher_journal() -> bool:
-    """Pierwsze użycie podmiany: kopia dziennika z Zwift2GarminSwitcher (żeby nie ruszać
-    już podmienionych jazd). Zwraca True, jeśli skopiowano."""
-    if JOURNAL_PATH.exists() or not SWITCHER_JOURNAL.exists():
-        return False
-    try:
-        APP_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(SWITCHER_JOURNAL, JOURNAL_PATH)
-        return True
-    except OSError:
-        return False
+    return [d / APP_NAME / "Kopie z Garmina" for d in docs]
 
 
 def default_feed_dir() -> str:

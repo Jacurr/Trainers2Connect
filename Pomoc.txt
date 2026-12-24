@@ -172,9 +172,8 @@ MyWhoosh z podpisem wybranego urządzenia Garmin.
   • Jeśli zegarek nagrywał przez północ, a tylko jedna z jazd jest w wybranym okresie, aplikacja
     wysyła też tę drugą — inaczej zniknęłaby razem z nagraniem zegarka.
   • Każdy krok zapisuje się w dzienniku (journal.json). Po przerwie (błąd, limit zapytań Garmina,
-    zamknięcie) kolejna analiza pokaże jazdę jako „do dokończenia”. Przy pierwszym użyciu aplikacja
-    przejmuje dziennik z Zwift2GarminSwitcher, więc jazdy podmienione wcześniej zostają rozpoznane.
-    Aktywności wysłane przez Trainers2Connect też nie są usuwane.
+    zamknięcie) kolejna analiza pokaże jazdę jako „do dokończenia”. Aktywności wysłane przez
+    Trainers2Connect nie są usuwane.
   • Usunięcia w Garmin Connect nie da się cofnąć — można tylko zaimportować kopię. Wskaźniki Garmina
     z przeszłości (obciążenie, efekt treningowy, VO2max) mogą się nie przeliczyć. Sprzęt, opis i
     zdjęcia starej aktywności nie są przenoszone. Najpierw wymień jedną jazdę i sprawdź wynik

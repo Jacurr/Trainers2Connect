@@ -5,8 +5,6 @@
     zwift="strava" (domyślnie) — też nazwa ze Stravy, a bez odpowiednika na Stravie nazwa z listy
     Trainers2Connect (ręcznie zmieniona albo z feedu Zwifta); zwift="list" — zawsze nazwa z listy;
     zwift="skip" — treningi Zwift zostają bez zmian (Ustawienia: wyłączone nazwy treningów Zwift).
-
-Przeniesione z Zwift2GarminSwitcher; tam nazwy ze Stravy pochodziły z eksportu konta (CSV).
 """
 
 from __future__ import annotations

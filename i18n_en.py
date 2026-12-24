@@ -239,8 +239,6 @@ EN: dict[str, str] = {
         "Renaming: {n} activities (old names are saved to renames.json).",
     "Koniec zmiany nazw: zmieniono {ok}, błędy {failed}.":
         "Renaming finished: renamed {ok}, errors {failed}.",
-    "Podmiana: przejęto dziennik z Zwift2GarminSwitcher (jazdy już podmienione zostają rozpoznane).":
-        "Replace: took over the journal from Zwift2GarminSwitcher (rides already replaced will be recognized).",
     "Podmiana: do wymiany {x} (usunięcie {n_del} aktywności w Garminie), do dokończenia {x2}, podmienione {x3}, bez pary {x4}, pominięte {x5}. Nic jeszcze nie zmieniono.":
         "Replace: to replace {x} (deleting {n_del} activities in Garmin), to finish {x2}, replaced {x3}, no match {x4}, skipped {x5}. Nothing has been changed yet.",
     "Zatrzymano.":
@@ -1253,10 +1251,6 @@ EN: dict[str, str] = {
     "Kończę sprawdzanie w tle — zaraz zacznę.":
         "Finishing a background check — starting in a moment.",
     # przejście ze starej nazwy aplikacji
-    "Działa jeszcze stara wersja (Zwift2Garmin). Zamknij ją — także ikonę przy zegarze — i uruchom Trainers2Connect ponownie.":
-        "The old version (Zwift2Garmin) is still running. Close it — including the icon next to the clock — and start Trainers2Connect again.",
-    "Nie udało się przenieść ustawień ze starej wersji:\n{e}\n\nNic nie zostało usunięte. Zamknij programy korzystające z folderu {folder} i spróbuj ponownie.":
-        "Could not move the settings from the old version:\n{e}\n\nNothing has been deleted. Close any programs using the {folder} folder and try again.",
     # podmiana: Zwift i MyWhoosh
     "Podmiana aktywności w Garmin Connect":
         "Replace activities in Garmin Connect",

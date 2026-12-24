@@ -148,7 +148,7 @@ class SafeWriteTest(unittest.TestCase):
 
     def test_every_data_file_is_written_safely(self):
         """Zwykłe write_text zostaje tylko tam, gdzie plik i tak jest podmieniany albo nie jest danymi aplikacji."""
-        allowed = {"files.py", "renames.py", "strava_api.py", "switcher.py", "migrate.py"}
+        allowed = {"files.py", "renames.py", "strava_api.py", "switcher.py"}
         self.assertEqual({p.name for p in HERE.parent.glob("*.py")
                           if ".write_text(" in p.read_text(encoding="utf-8")} - allowed, set())
 
