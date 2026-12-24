@@ -57,7 +57,10 @@ TIMER_EVENT = Definition(MESG_EVENT, False, [FieldDef(F_TIMESTAMP, 4, 0x86), Fie
 REC_LAT, REC_LON = 0, 1
 LAP_POSITIONS = (3, 4, 5, 6)                      # start/koniec okrążenia
 SEMICIRCLE = 180 / 2 ** 31
-SAME_PLACE_KM = 100        # dalej = inny świat Zwifta; GPS takiej jazdy jest usuwany, żeby mapa nie skakała
+# Jazda, która zaczęła się dalej od najdłuższej, traci GPS, żeby mapa nie rysowała linii przez pół globu. W tej granicy są
+# sąsiednie światy Zwifta: Watopia, Makuri Islands i Crit City (do ok. 196 km), Londyn i Yorkshire (293), Yorkshire i Szkocja
+# (298–362, zależnie od startu) oraz Londyn i Paryż (341); następną parę dzieli ponad 450 km.
+SAME_PLACE_KM = 350
 
 _UNSIGNED = {0x00: 1, 0x02: 1, 0x0A: 1, 0x84: 2, 0x8B: 2, 0x86: 4, 0x8C: 4, 0x8F: 8, 0x90: 8}
 _SIGNED = {0x01: 1, 0x83: 2, 0x85: 4, 0x8E: 8}
@@ -157,6 +160,16 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
     la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 12742 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def _end(msgs: list[Msg], session: Msg) -> int | None:
+    """Koniec jazdy. MyWhoosh i zegarki Garmina wpisują w czasie sesji jej początek, więc liczy się też ostatni punkt i długość
+    jazdy. Zwift wpisuje chwilę zapisania, zwykle trochę po ostatnim punkcie."""
+    ends = _vals([session, *(m for m in msgs if m.d.global_num == MESG_RECORD)], F_TIMESTAMP)
+    start, elapsed = session.get(S_START_TIME), session.get(S_ELAPSED)
+    if start is not None and elapsed is not None:
+        ends.append(start + elapsed // 1000)
+    return max(ends, default=None)
 
 
 def _parse(data: bytes) -> tuple[list[Msg], bytes]:
@@ -265,7 +278,7 @@ def merge_fit(datas: list[bytes], created_shift_s: int = 0) -> MergeResult:
         if len(sessions) != 1:
             raise FitError(tr("plik nr {i} ma {n} sesji — scalać można tylko pojedyncze treningi").format(i=i, n=len(sessions)))
         s = sessions[0]
-        start, end = s.get(S_START_TIME), s.get(F_TIMESTAMP)
+        start, end = s.get(S_START_TIME), _end(msgs, s)
         if start is None or end is None:
             raise FitError(tr("plik nr {i} nie ma czasu startu lub końca").format(i=i))
         acts = [m for m in msgs if m.d.global_num == MESG_ACTIVITY]
@@ -279,7 +292,7 @@ def merge_fit(datas: list[bytes], created_shift_s: int = 0) -> MergeResult:
             raise FitError(tr("treningi nakładają się w czasie — nie da się ich scalić"))
         gaps.append(b.start - a.end)
 
-    # jazdy w innym miejscu (świecie Zwifta) niż najdłuższa tracą GPS — inaczej mapa rysuje linię przez pół globu
+    # jazdy dalej niż SAME_PLACE_KM od najdłuższej (w odległym świecie Zwifta) tracą GPS
     timers = [p.session.get(S_TIMER) or 0 for p in parts]
     ref = _first_position(parts[max(range(len(parts)), key=lambda j: timers[j])].msgs)
     strip = []

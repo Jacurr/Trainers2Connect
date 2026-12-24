@@ -254,9 +254,11 @@ scaleniem aplikacja pyta o nazwę (domyślnie nazwa dłuższej jazdy).
     (jak stop/start na liczniku). Czas jazdy nie obejmuje przerwy, czas całkowity — obejmuje.
   • Dystans, czas jazdy, kalorie i przewyższenie się sumują; średnia moc, tętno i kadencja są ważone
     czasem jazdy; maksima są najwyższe z obu jazd. Okrążenia z każdej jazdy zostają.
-  • Jeśli jazdy były w różnych światach Zwifta, trasa GPS zostaje tylko w jazdach z tego świata, w
-    którym była najdłuższa — inaczej mapa rysowałaby linię przez pół globu. Moc, tętno, kadencja i
-    dystans pozostałych jazd zostają.
+  • Trasa GPS zostaje w jazdach, które zaczęły się najwyżej 350 km od startu najdłuższej. Razem
+    zostają więc trasy z Watopii, Makuri Islands i Crit City, a także z Londynu i Paryża, z Londynu
+    i Yorkshire oraz zwykle z Yorkshire i Szkocji. Mapa może połączyć je prostą kreską. Jazdy z
+    dalszych światów Zwifta tracą trasę — inaczej kreska biegłaby przez pół globu. Ich moc, tętno,
+    kadencja i dystans zostają.
   • Jeśli te treningi są już w Garmin Connect, zostaw zaznaczone „Usuń pojedyncze jazdy z Garmin
     Connect” — inaczej policzą się podwójnie. Aplikacja usuwa je dopiero wtedy, gdy scalony trening
     jest już w Garminie, a wcześniej zapisuje kopie w folderze „Kopie aktywności”. Jazdy z danymi z

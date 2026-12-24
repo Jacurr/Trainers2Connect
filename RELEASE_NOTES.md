@@ -4,6 +4,8 @@ Trainers2Connect wysyła treningi ze Zwifta i MyWhoosh do Garmin Connect jako na
 
 ### Nowości w 1.2
 
+**Pliki do pobrania podmieniono 25.12.2026.** Jeśli masz wersję 1.2 pobraną wcześniej, pobierz ją i zainstaluj jeszcze raz: tamta źle liczyła czas scalonych jazd z MyWhoosh.
+
 - **TSS, IF i moc znormalizowana** w wysyłanych jazdach. Zwift i MyWhoosh nie zapisują w pliku jazdy FTP, więc tych wartości w nim brakowało. Aplikacja liczy je z mocy i dopisuje do podsumowania jazdy, także przy wysyłce automatycznej, scalaniu i podmianie. Reszta danych się nie zmienia.
 - **FTP z Twojego profilu.** Aplikacja pobiera je sama z połączonego konta Zwift albo MyWhoosh, dla każdej jazdy z platformy, z której pochodzi. W *Ustawieniach → Moc progowa (FTP)* możesz wpisać własne albo wyłączyć TSS.
 - **Dokładniejszy TSS w jazdach z danymi z zegarka.** Liczy się z tego samego FTP. W wersji 1.1 było to FTP z zegarka, które bywa nieaktualne albo zaniżone; teraz jest używane tylko wtedy, gdy innego nie ma.
@@ -11,6 +13,8 @@ Trainers2Connect wysyła treningi ze Zwifta i MyWhoosh do Garmin Connect jako na
 - **Koniec z podwójnymi jazdami na Stravie.** Jazda z danymi z zegarka, przekazana przez Garmin Connect, pojawiała się tam obok tej ze Zwifta. Teraz Strava rozpoznaje ją jako duplikat i pomija.
 - **Scalanie jazd, które są już w Garmin Connect.** Garmin odrzucał taki scalony trening jako duplikat, a aplikacja pokazywała „scalono i wysłano”. Teraz trening tam trafia, a pojedyncze jazdy aplikacja może usunąć, po zapisaniu ich kopii. Scalony trening przyjmuje też Strava.
 - **Nazwy tras w scalonym treningu na Stravie.** Aplikacja może przenieść tam nazwę i opisy pojedynczych jazd, w których Zwift wpisuje trasę. Strava prosi wtedy o osobną zgodę na zmianę aktywności.
+- **Poprawny czas scalonych jazd z MyWhoosh** i z danymi z zegarka. Scalony trening miał za krótki czas całkowity i pauzę w złym miejscu, a aplikacja nie zauważała, że jazdy się nakładają.
+- **Trasy z sąsiednich światów Zwifta zostają razem po scaleniu**, np. z Watopii i Makuri Islands albo z Londynu i Paryża (do 350 km od startu najdłuższej jazdy). Wcześniej zostawała tylko jedna.
 - **Kreska między dniami** na liście treningów, żeby od razu było widać, które są z tego samego dnia.
 
 Liczy się FTP z chwili wysyłki. Jazdy wysłane wcześniej się nie zmieniają.
@@ -66,6 +70,8 @@ Trainers2Connect uploads your Zwift and MyWhoosh workouts to Garmin Connect as i
 
 ### New in 1.2
 
+**The downloads were replaced on 25 December 2026.** If you got version 1.2 earlier, please download and install it again: that one miscalculated the time of merged MyWhoosh rides.
+
 - **TSS, IF and normalized power** in uploaded rides. Zwift and MyWhoosh don’t save your FTP in the ride file, so these values were missing from it. The app calculates them from power and adds them to the ride summary, also in automatic uploads, merging and replacement. The rest of the data stays unchanged.
 - **FTP from your profile.** The app reads it from your connected Zwift or MyWhoosh account, for each ride from the platform it comes from. In *Settings → Threshold power (FTP)* you can enter your own or turn TSS off.
 - **More accurate TSS in rides with watch data.** It uses the same FTP. Version 1.1 used the FTP from the watch, which can be outdated or too low; now it is used only when there is no other.
@@ -73,6 +79,8 @@ Trainers2Connect uploads your Zwift and MyWhoosh workouts to Garmin Connect as i
 - **No more double rides on Strava.** A ride with watch data, forwarded by Garmin Connect, used to appear there next to the one from Zwift. Now Strava recognizes it as a duplicate and skips it.
 - **Merging rides that are already in Garmin Connect.** Garmin used to reject such a merged workout as a duplicate while the app showed “merged and sent”. Now the workout gets there, and the app can delete the individual rides after saving copies of them. Strava accepts the merged workout too.
 - **Route names in the merged workout on Strava.** The app can copy the name and the individual rides’ descriptions there, where Zwift puts the route. Strava then asks for a separate permission to change activities.
+- **Correct time of merged MyWhoosh rides** and rides with watch data. The merged workout had too short a total time and a pause in the wrong place, and the app did not notice overlapping rides.
+- **Routes from neighbouring Zwift worlds stay together after merging**, e.g. Watopia and Makuri Islands or London and Paris (within 350 km of the start of the longest ride). Previously only one was kept.
 - **A line between days** in the workout list, so you can see at once which ones are from the same day.
 
 The FTP at the time of upload counts. Rides uploaded earlier don’t change.

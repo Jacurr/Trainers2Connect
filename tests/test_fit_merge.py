@@ -9,8 +9,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from fit_merge import MESG_LAP, _parse, _Writer, merge_fit  # noqa: E402
-from fit_signature import FIT_EPOCH, FitError, fit_crc, read_summary, rewrite_signature  # noqa: E402
+from fit_merge import MESG_LAP, _parse, _Writer, fit_file, merge_fit  # noqa: E402
+from fit_signature import FIT_EPOCH, ZWIFT_WORLDS, FitError, fit_crc, read_summary, rewrite_signature  # noqa: E402
 from tests.test_errors import START, fit  # noqa: E402
 
 T0 = START - FIT_EPOCH
@@ -18,14 +18,16 @@ T0 = START - FIT_EPOCH
 ZWIFT_FIT = Path(os.environ.get("ZWIFT_FIT", HERE.parent.parent / "Zwift_Cadence_in_Control.fit"))
 
 
-def shifted(data: bytes, seconds: int, dlat_deg: float = 0) -> bytes:
-    """Kopia pliku z czasami przesuniętymi o `seconds` (i opcjonalnie pozycją o `dlat_deg` stopni)."""
+def shifted(data: bytes, seconds: int, dlat_deg: float = 0, dlon_deg: float = 0) -> bytes:
+    """Kopia pliku z czasami przesuniętymi o `seconds` (i opcjonalnie pozycją o `dlat_deg` i `dlon_deg` stopni)."""
     msgs, profile = _parse(data)
     w = _Writer()
     for m in msgs:
         m = m.copy()
         if dlat_deg and m.d.global_num == 20 and m.get(0) is not None:
             m.set(0, m.get(0) + dlat_deg * 2 ** 31 / 180)
+        if dlon_deg and m.d.global_num == 20 and m.get(1) is not None:
+            m.set(1, m.get(1) + dlon_deg * 2 ** 31 / 180)
         for num in (253, 2) if m.d.global_num in (18, MESG_LAP) else (253,):
             v = m.get(num)
             if v is not None:
@@ -64,6 +66,57 @@ class PauseTest(unittest.TestCase):
 
     def test_no_gap_no_pause(self):
         self.assertEqual(self.timeline((0, False), (60, False)), ["jazda"])
+
+
+class EndTest(unittest.TestCase):
+    """MyWhoosh i zegarki Garmina zapisują w czasie sesji jej początek, a Zwift chwilę zapisania pliku."""
+
+    @staticmethod
+    def ride(seconds: int, at: int, session_time: int) -> bytes:
+        """Jazda, która zaczyna się po `at` s, z czasem sesji `session_time` s od jej początku."""
+        msgs, profile = _parse(fit(seconds, start=START + at))
+        w = _Writer()
+        for m in msgs:
+            if m.d.global_num == 18:
+                m.set(253, T0 + at + session_time)
+            w.write(m)
+        return fit_file(w.out, profile)
+
+    def test_session_time_equal_to_start(self):
+        res = merge_fit([self.ride(600, 0, 0), self.ride(300, 1000, 0)])
+        s = read_summary(res.data)
+        self.assertEqual((s.start, s.elapsed_s, res.gaps_s), (START, 1300, [400]))
+        msgs, _ = _parse(res.data)
+        self.assertEqual([m.get(253) - T0 for m in msgs if m.d.global_num == 21], [600, 1000])      # pauza między jazdami
+        self.assertEqual([m.get(253) - T0 for m in msgs if m.d.global_num == 18], [1300])
+
+    def test_overlap_is_noticed(self):
+        self.assertRaises(FitError, merge_fit, [self.ride(600, 0, 0), self.ride(300, 500, 0)])
+        merge_fit([self.ride(600, 0, 0), self.ride(300, 600, 0)])                                   # jedna tuż po drugiej
+
+    def test_time_of_saving_counts_as_before(self):
+        res = merge_fit([self.ride(600, 0, 700), self.ride(300, 1000, 350)])
+        self.assertEqual((read_summary(res.data).elapsed_s, res.gaps_s), (1350, [300]))
+
+
+class WorldsTest(unittest.TestCase):
+    """Która trasa GPS zostaje po scaleniu jazd z różnych światów Zwifta."""
+
+    def loses_gps(self, longer: str, shorter: str) -> bool:
+        at = {name: (lat, lon) for name, lat, lon in ZWIFT_WORLDS}
+        base = at["Watopia"]                      # fit() zapisuje jazdę w Watopii
+        files = [shifted(fit(s), wait, at[w][0] - base[0], at[w][1] - base[1])
+                 for w, s, wait in ((longer, 120, 0), (shorter, 60, 600))]
+        return bool(merge_fit(files).gps_removed)
+
+    def test_only_neighbours_keep_both_routes(self):
+        near = [{"Watopia", "Makuri Islands"}, {"Watopia", "Crit City"}, {"Makuri Islands", "Crit City"},
+                {"Londyn", "Yorkshire"}, {"Londyn", "Paryż"}, {"Yorkshire", "Szkocja"}]
+        names = [name for name, _, _ in ZWIFT_WORLDS]
+        for a in names:
+            for b in names:
+                with self.subTest(longer=a, shorter=b):
+                    self.assertEqual(self.loses_gps(a, b), a != b and {a, b} not in near)
 
 
 @unittest.skipUnless(ZWIFT_FIT.exists(), f"brak pliku testowego {ZWIFT_FIT}")

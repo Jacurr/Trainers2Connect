@@ -219,9 +219,10 @@ HELP_EN: list[tuple[str, list[str]]] = [
         "• Distance, moving time, calories and elevation gain are summed; average power, heart rate and "
         "cadence are weighted by moving time; maximums are the highest from both rides. Laps from each ride "
         "are kept.",
-        "• If the rides were in different Zwift worlds, the GPS route is kept only in rides from the world of the longest one — "
-        "otherwise the map would draw a line across half the globe. Power, heart rate, cadence and distance "
-        "from the other rides are kept.",
+        "• The GPS route is kept in rides that started within 350 km of the start of the longest one. Routes from Watopia, Makuri "
+        "Islands and Crit City therefore stay together, as do those from London and Paris, London and Yorkshire, and usually "
+        "Yorkshire and Scotland. The map may join them with a straight line. Rides from more distant Zwift worlds lose their "
+        "route — otherwise the line would run across half the globe. Their power, heart rate, cadence and distance are kept.",
         "• If these workouts are already in Garmin Connect, keep “Delete the individual rides from Garmin Connect” checked — "
         "otherwise they count twice. The app deletes them only once the merged workout is in Garmin, and saves copies in the "
         "“Kopie aktywności” folder first. Rides with watch data and watch recordings stay.",
