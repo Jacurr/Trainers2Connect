@@ -75,8 +75,10 @@ class FeedRangeTest(unittest.TestCase):
     def test_refresh_does_full_sync_once(self):
         for full_at, expect_full in ((0.0, True), (123.0, False)):
             fake = fake_app(full_sync_at=full_at)
+            fake._update_ftp = mock.Mock()
             with mock.patch.object(A, "scan_folders", return_value=self.files):
                 A.App._refresh_worker(fake)
+            fake._update_ftp.assert_called_once_with(force=True)
             items = []
             while not fake.q.empty():
                 items.append(fake.q.get()[0])

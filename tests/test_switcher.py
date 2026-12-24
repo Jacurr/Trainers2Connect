@@ -211,6 +211,14 @@ class WatchPlanTest(unittest.TestCase):
             g = self.plan(rides, [self.sent(7, T0 + 8, 59.7, device=self.WATCH)], {555}, watch=watch)
             self.assertEqual((g.state, g.delete), (sw.DONE, []))
 
+    def test_joined_ride_missing_from_journal_is_recognised_by_its_serial(self):
+        """Wysyłka bez wpisu w dzienniku, a nagranie z zegarka jest jeszcze w Garminie: nie wysyłamy jazdy drugi raz."""
+        self.assertEqual([sw.joined_serial(n) for n in (1234567890, 0xFFFFFFFE)], [1234567891, 0xFFFFFFFD])
+        rides, joined = [ride("a.fit", T0, 60)], self.sent(7, T0, 60, device=1234567891)
+        for watch in (True, False):
+            g = self.plan(rides, [act(1, T0 + 30, 61), joined], watch=watch)
+            self.assertEqual((g.state, [a.id for a in g.delete], g.to_send({})), (sw.DELETE_ONLY, [1], []))
+
     def test_joined_ride_with_leftovers(self):
         """Przerwane po wysłaniu połączonej: zostało nagranie i wersja bez danych z zegarka."""
         rides = [ride("a.fit", T0, 60)]
@@ -501,7 +509,26 @@ class WatchReplaceTest(unittest.TestCase):
         for msgs, n in zip(self.outputs(), (301, 601)):
             recs = [m for m in msgs if m.d.global_num == 20]
             self.assertEqual((len(recs), recs[0].get(137) is not None, recs[0].get(0) is not None), (n, True, True))
-            self.assertEqual(next(m for m in msgs if m.d.global_num == 0).get(3), wm.SERIAL)
+            self.assertEqual([next(m for m in msgs if m.d.global_num == 0).get(n) for n in (1, 2, 3)], [1, 4267, 1234567891])
+
+    def test_joined_file_has_no_trace_of_the_watch(self):
+        """Podpis wybranego urządzenia, a data utworzenia z pliku jazdy: po niej Strava poznaje duplikat jazdy ze Zwifta."""
+        self.run_group(self.group(), FakeGarmin(fit=wm.with_devices(wm.watch(-20, 1100))))
+        for p, msgs in zip(sorted((self.tmp / "out").iterdir()), self.outputs()):
+            self.assertNotIn(wm.SERIAL.to_bytes(4, "little"), p.read_bytes())
+            self.assertEqual([[m.get(n) for n in (0, 2, 3, 4, 5)] for m in msgs if m.d.global_num == 23],
+                             [[0, 1, 1234567891, 4267, None], [1, 1, None, None, None], [2, 123, 55, 3, 100]])
+            self.assertEqual([m.get(0) for m in msgs if m.d.global_num == 49], [None])
+        self.assertFalse([x for x in self.logs if "uwaga" in x and "creator" in x])
+        created = [next(m for m in msgs if m.d.global_num == 0).get(4) for msgs in self.outputs()]
+        self.assertEqual(created, [wm.T0 - 63, wm.T0 + 400 - 63])
+
+    def test_ftp_reaches_joined_file(self):
+        self.cfg.ftp = lambda e: 400
+        self.run_group(self.group(), FakeGarmin(fit=wm.watch(-20, 1100)))
+        for msgs in self.outputs():
+            session, = (m for m in msgs if m.d.global_num == 18)
+            self.assertEqual((session.get(36), session.get(45)), (500, 400))
 
     def test_earlier_uploads_are_replaced_and_backed_up(self):
         g, gw = self.group(sent=(0, 1)), FakeGarmin(fit=wm.watch(-20, 1100))
@@ -521,6 +548,7 @@ class WatchReplaceTest(unittest.TestCase):
         gw = FakeGarmin(fit=wm.watch(-20, 640))
         self.assertEqual(self.run_group(g, gw), [200])
         self.assertEqual(sorted(c for c in gw.calls if c[0] != "backup"), [("delete", 1), ("delete", 90)])
+        self.assertEqual(self.journal.merged_ids(), {200})                            # nie wraca jako „do uzupełnienia”
 
     def test_joining_can_be_undone(self):
         self.run_group(self.group(sent=(0, 1)), FakeGarmin(fit=wm.watch(-20, 1100)))
@@ -571,12 +599,12 @@ class WatchReplaceTest(unittest.TestCase):
         self.assertEqual([c for c in gw.calls if c[0] != "backup"],
                          [("send", self.sent_name(b), "import"), ("rename", 700, "Z 1"), ("delete", 556)])
         out, = self.outputs()
-        self.assertEqual(next(m for m in out if m.d.global_num == 0).get(3), wm.SERIAL)
+        self.assertEqual(next(m for m in out if m.d.global_num == 0).get(3), 1234567891)
         self.assertEqual(next(m for m in out if m.d.global_num == 18).get(24), 0)
         rec = self.journal.get("a.fit")
         self.assertEqual((rec["new_ids"], rec["merged"], rec["state"]), ({"a.fit": 555, "b.fit": 700}, [700], "done"))
         self.assertEqual([k for k in self.journal.data], ["a.fit"])
-        new = act(700, acts[1].start, 10, "virtual_ride", device=wm.SERIAL)
+        new = act(700, acts[1].start, 10, "virtual_ride", device=1234567891)
         self.assertEqual([g.state for g in self.analyze(rides, [acts[0], new])], [sw.ADD_WATCH, sw.DONE])
 
         # cofnięcie przywraca samo nagranie z zegarka, bez wersji jazdy, którą zastąpiła połączona
@@ -592,7 +620,7 @@ class WatchReplaceTest(unittest.TestCase):
         gw = FakeGarmin(fit=wm.ride(400, 600), ids=(700,))
         with mock.patch.object(gw, "delete", side_effect=GarminError("limit")), self.assertRaises(GarminError):
             self.run_group(b, gw)
-        new = act(700, acts[1].start, 10, "virtual_ride", device=wm.SERIAL)
+        new = act(700, acts[1].start, 10, "virtual_ride", device=1234567891)
         for watch in (True, False):
             g = self.analyze(rides, [*acts, new], watch)[1]
             self.assertEqual((g.state, [a.id for a in g.delete], g.record), (sw.DELETE_ONLY, [556], "a.fit"))

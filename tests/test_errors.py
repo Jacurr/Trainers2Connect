@@ -22,18 +22,21 @@ import app as A  # noqa: E402
 import garmin_upload as gu  # noqa: E402
 from fit_signature import FIT_EPOCH, SEMICIRCLE, Definition, FieldDef, FitError, fit_crc, is_fit, read_summary  # noqa: E402
 from library import Entry, History, SummaryCache, auto_candidates, cleanup_candidates, scan_folder  # noqa: E402
+from switcher import Journal  # noqa: E402
 
 START = 1_790_000_000
 LINK = gu.ACTIVITY_URL.format(5)
 
 
-def fit(seconds: int, session: bool = True, start: int = START, gps: bool = True, timer: bool = False) -> bytes:
-    """Mały plik FIT: file_id, punkt co sekundę i (opcjonalnie) podsumowanie oraz zdarzenia start/stop."""
+def fit(seconds: int, session: bool = True, start: int = START, gps: bool = True, timer: bool = False, created: int = 0,
+        serial: int = 77) -> bytes:
+    """Mały plik FIT: file_id (z datą utworzenia, gdy podana), punkt co sekundę i (opcjonalnie) podsumowanie oraz zdarzenia
+    start/stop."""
     t0 = start - FIT_EPOCH
     lat, lon = (int(-11.64 / SEMICIRCLE), int(166.95 / SEMICIRCLE)) if gps else (0x7FFFFFFF, 0x7FFFFFFF)
     out = bytearray(Definition(0, False, [FieldDef(0, 1, 0), FieldDef(1, 2, 0x84), FieldDef(2, 2, 0x84),
-                                          FieldDef(3, 4, 0x8C)], []).encode(0x40))
-    out += b"\x00" + struct.pack("<BHHI", 4, 260, 1, 77)
+                                          FieldDef(3, 4, 0x8C), *([FieldDef(4, 4, 0x86)] if created else [])], []).encode(0x40))
+    out += b"\x00" + struct.pack("<BHHI", 4, 260, 1, serial) + (struct.pack("<I", created - FIT_EPOCH) if created else b"")
     event = Definition(21, False, [FieldDef(253, 4, 0x86), FieldDef(0, 1, 0), FieldDef(1, 1, 0)], []).encode(0x43)
     if timer:
         out += event + b"\x03" + struct.pack("<IBB", t0, 0, 0)
@@ -125,10 +128,13 @@ class FakeApp:
     def __init__(self, folder: Path, uploader):
         self.settings = SimpleNamespace(processed_dir=folder / "out", product=3288, serial=1, garmin_mode="import",
                                         from_feed=False, auto_send=True, auto_since=0.0, garmin_email="",
-                                        source_dirs=lambda: [folder])
+                                        source_dirs=lambda: [folder], zwift_dirs=lambda: [folder], ftp_auto=False,
+                                        ftp_for=lambda source: 0, activity_backup_dir=folder / "kopie")
+        self.feeds, self._ftp_checked = {}, {}
         self.uploader, self.history, self.cache = uploader, History(folder / "history.json"), None
         self.q, self.logs = queue.Queue(), []
         self.entries, self.checked, self.added = {}, set(), set()
+        self.journal = Journal(folder / "journal.json")
         self.instance, self.busy, self.garmin_checking, self._garmin_pause_until = None, True, True, 0.0
         self._auto_tries, self._auto_login_warned = {}, False
         self._queued, self._ui_busy, self._busy_owner, self.running = None, False, None, False
@@ -169,10 +175,11 @@ class UploadTest(TempCase):
         self.assertEqual(fake.history.get(fake.entries[keys[0]])["info"], LINK)
 
     def test_merged_ride_is_named_too(self):
-        fake, _, _ = self.make(2, **{"send.return_value": LINK, "name_uploaded.return_value": LINK})
-        fake._merge_worker(list(fake.entries.values()), "Razem", True)
-        self.assertTrue(all(r["status"] == "merged" for r in fake.history.data.values()), fake.logs)
-        self.assertEqual(fake.uploader.name_uploaded.call_args.args[2:], ("Razem", 5))
+        fake, _, _ = self.make(2, **{"send.return_value": LINK, "list_activities.return_value": []})
+        with mock.patch("merge_send.time.sleep"), mock.patch.object(fake, "call_main", create=True):
+            fake._merge_worker(list(fake.entries.values()), "Razem", True)
+        self.assertTrue(all((r["status"], r["info"]) == ("merged", LINK) for r in fake.history.data.values()), fake.logs)
+        fake.uploader.rename.assert_called_once_with(5, "Razem")
 
     def test_rate_limit_stops_sending_and_pauses_auto(self):
         fake, keys, names = self.make(3, **{"send.side_effect": gu.GarminRateLimited("limit")})

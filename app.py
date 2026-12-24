@@ -22,7 +22,7 @@ import migrate
 import settings as cfg
 import theme
 from fit_merge import merge_fit
-from fit_signature import FitError, read_summary, rewrite_signature
+from fit_signature import FitError, read_summary
 from garmin_upload import (
     ACTIVITY_URL,
     DuplicateActivity,
@@ -35,28 +35,31 @@ from garmin_upload import (
     activity_id_from,
 )
 import background
+import strava_merge
+from merge_send import MergedRejected, send_merged, strava_shift
+from power_stats import sign_ride, valid_ftp
 from library import (FEED_WAIT_S, Entry, History, Names, SummaryCache, auto_candidates, cleanup_candidates,
                      match_feed, scan_folder, scan_folders)
 from recycle import send_to_recycle_bin
 from renames import GarminAct, Rename, RenameLog, full_rides, our_rides_from_history, rename_plan, ride_key
 from strava_api import StravaBadClient, StravaClient, StravaError, StravaIndex, StravaNeedsLogin
 from switcher import (ADD_WATCH, CONFLICT, DELETE_ONLY, DONE, READY, UNDONE, UPLOAD_ONLY, Group, Journal, RunConfig, build_groups,
-                      dedupe, replace_group, titles_for)
+                      dedupe, merged_serial, replace_group, ride_span, titles_for)
 from zwift_api import ZwiftBadCredentials, ZwiftClient, ZwiftError, ZwiftNeedsLogin
 from zwift_feed import sync_feed
 from date_picker import DateEntry
-from dialogs import CredentialsDialog, FeedbackDialog, HelpWindow, SettingsDialog, StravaAppDialog
+from dialogs import CredentialsDialog, FeedbackDialog, HelpWindow, MergeDialog, SettingsDialog, StravaAppDialog
 from names_window import NamesWindow
 from switch_window import SwitchWindow
 from undo import ALREADY, CHANGED, MISSING, RESTORED, revert_name, saved_recordings, undo_switch
 from undo_window import UndoNamesWindow, UndoSwitchWindow
-from ui_common import PAD, RENAME_PAUSE_S, STATE_TEXT, ColumnSorter, parse_day, text_key
+from ui_common import PAD, RENAME_PAUSE_S, STATE_TEXT, ColumnSorter, DayLines, parse_day, text_key
 import mywhoosh_login
 from mywhoosh_api import MyWhooshClient
 from feed_common import FeedBadCredentials, FeedError, FeedNeedsLogin
 from i18n import tr
 
-__version__ = "1.1"
+__version__ = "1.2"
 COFFEE_URL = "https://buycoffee.to/jacur"
 # w .exe pliki leżą w sys._MEIPASS, w wersji źródłowej obok app.py
 _BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -73,6 +76,7 @@ PROGRESS_STEP_MS = 40        # klatka paska „trwa praca” (theme.ActivityBar 
 STARTUP_DELAY_S = 90         # start z Windows: wczytanie listy i logowania po tylu sekundach
 FEED_RECENT_DAYS = 30        # feed Zwifta na bieżąco: tylko pliki z ostatnich dni (pełny po zalogowaniu)
 OTHER_FEED_PAUSE_S = 15 * 60  # MyWhoosh w tle: nie częściej niż co tyle sekund
+FTP_PAUSE_S = 3600           # FTP z profilu przed wysyłką: nie częściej niż co tyle sekund
 RANGE_DAYS = 30              # okres po otwarciu: lista oraz okna „Nazwy ze Stravy…” i „Podmiana aktywności…”
 
 
@@ -137,6 +141,7 @@ class App(tk.Tk):
         self.zwift_checking = False
         self.feeds = {"mywhoosh": MyWhooshClient(cfg.MYWHOOSH_TOKENS)}
         self._feed_checked: dict[str, float] = {}    # kiedy ostatnio pytano MyWhoosh
+        self._ftp_checked: dict[str, float] = {}     # kiedy ostatnio pobrano FTP z profilu
         self.strava = StravaClient(cfg.STRAVA_TOKENS)
         self.strava_cancel = threading.Event()   # przerwanie czekania na zgodę w przeglądarce
         self._strava_waiting = False
@@ -182,6 +187,8 @@ class App(tk.Tk):
         self.tray: background.Tray | None = None
         self._auto_timer = Every(self, self._auto_tick)          # automatyczna wysyłka
         self._names_timer = Every(self, self._names_auto_tick)   # automatyczne nazwy ze Stravy
+        self._strava_timer = Every(self, self._strava_tick)      # nazwa i opisy dla scalonego treningu na Stravie
+        self._strava_todo = strava_merge.PendingStore(cfg.STRAVA_MERGED)
         self._auto_names_warned = False        # „brak połączenia” logujemy raz, nie co 30 min
         self._feed_failed: set[str] = set()    # już zalogowane błędy pobierania plików z feedu
         self._auto_waiting: set[str] = set()   # już zalogowane „czekam na nazwę z feedu”
@@ -209,8 +216,18 @@ class App(tk.Tk):
         background.repair_autostart()          # przeniesiony folder (np. wersja portable)
         self._auto_schedule(first=True)
         self._names_auto_schedule(first=True)
+        self._strava_schedule()
 
     # ------------------------------------------------------------------ UI
+    def _logo_image(self, size: int) -> tk.PhotoImage | None:
+        """Ikona aplikacji do nagłówka okna; bez pliku ikony nagłówek ma sam tekst."""
+        try:
+            from PIL import Image, ImageTk
+            with Image.open(ICON_PATH) as img:       # największy rozmiar z pliku .ico
+                return ImageTk.PhotoImage(img.convert("RGBA").resize((size, size), Image.LANCZOS), master=self)
+        except (ImportError, OSError):
+            return None
+
     def _build(self) -> None:
         sc = self.ui["scale"]
         px = int(18 * sc)
@@ -235,9 +252,11 @@ class App(tk.Tk):
             f.rowconfigure(1, minsize=gap)
             return f
 
-        # tytuł
-        left = ttk.Frame(head)
-        left.grid(row=0, column=0, sticky="w")
+        # ikona i tytuł
+        brand = ttk.Frame(head)
+        brand.grid(row=0, column=0, sticky="w")
+        left = ttk.Frame(brand)
+        left.pack(side="right")
         title = ttk.Frame(left)
         title.pack(anchor="w")
         ttk.Label(title, text="Trainers2Connect", style="Title.TLabel").pack(side="left")
@@ -248,6 +267,10 @@ class App(tk.Tk):
         coffee.bind("<Leave>", lambda e: coffee.configure(style="Link.TLabel"))
         ttk.Label(left, text=tr("Automatycznie przenieś treningi ze Zwifta i MyWhoosh do Garmin Connect\n"
                                 "z możliwością wyboru urządzenia Garmin."), style="Subtitle.TLabel").pack(anchor="w")
+        left.update_idletasks()
+        self._logo = self._logo_image(left.winfo_reqheight())     # wysoka jak tytuł z podtytułem
+        if self._logo:
+            ttk.Label(brand, image=self._logo).pack(side="left", padx=(0, int(14 * sc)))
 
         # kafelki połączeń
         tiles = two_rows(0, 2)
@@ -370,7 +393,15 @@ class App(tk.Tk):
                 sbx.grid()
             sbx.set(first, last)
 
-        self.tree.configure(yscrollcommand=sb.set, xscrollcommand=xset)
+        self.day_lines = DayLines(self.tree, lambda k: self.entries[k].start.date(), lambda: self.sorter.col in (None, "date"),
+                                  theme.DAY_LINE, sc)
+        self.sorter.on_apply = self.day_lines.refresh
+
+        def yset(first, last):
+            sb.set(first, last)
+            self.day_lines.refresh()
+
+        self.tree.configure(yscrollcommand=yset, xscrollcommand=xset)
         self._name_need = int(360 * sc)
         self.tree.bind("<Configure>", self._apply_name_width, add="+")
         self.tree.grid(row=0, column=0, sticky="nsew")
@@ -475,7 +506,7 @@ class App(tk.Tk):
                                                "usunięty (pobrane nazwy zostaną).").format(who=who), parent=self):
                 self.zwift.logout()
                 self.settings.zwift_full_sync_at = 0.0   # po ponownym zalogowaniu znów cały feed
-                self.settings.save()
+                self._forget_ftp("zwift")
                 self.log(tr("Zwift: wylogowano."))
                 self._update_zwift_ui()
             return
@@ -511,6 +542,7 @@ class App(tk.Tk):
             return
         self.log(tr("Zwift: zalogowano. Pobieram nazwy aktywności z całego feedu…"))
         self._sync_zwift_full(list(self.entries.values()))
+        self._update_ftp(force=True)
 
     # ------------------------------------------------- MyWhoosh: przycisk
     def on_feed_button(self, key: str) -> None:
@@ -526,7 +558,7 @@ class App(tk.Tk):
                     service=client.service, who=who), parent=self):
             client.logout()
             setattr(self.settings, f"{key}_on", False)
-            self.settings.save()
+            self._forget_ftp(key)
             self.log(tr("{service}: wylogowano.").format(service=client.service))
             self._update_zwift_ui()
             self.run_bg(self._refresh_worker)
@@ -597,6 +629,38 @@ class App(tk.Tk):
             self._feed_checked[key] = time.time()
             self._sync_feed(client, client.service, client.service, Path(getattr(self.settings, f"{key}_dir")),
                             self.settings.other_feed_days, quiet)
+
+    def _update_ftp(self, force: bool = False) -> None:
+        """FTP z profilu Zwift i MyWhoosh — do TSS (wątek w tle). Przed wysyłką najwyżej raz na godzinę; gdy się nie uda,
+        zostaje ostatnio pobrane."""
+        s, changed = self.settings, False
+        if not s.ftp_auto:
+            return
+        for key, client in {"zwift": self.zwift, **self.feeds}.items():
+            if not (client.logged_in or client.has_saved_tokens()):
+                continue
+            if not force and time.time() - self._ftp_checked.get(key, 0) < FTP_PAUSE_S:
+                continue
+            try:
+                if not client.logged_in:
+                    client.login_with_tokens()
+                ftp = valid_ftp(client.ftp())
+            except FeedError as e:
+                self.log(tr("{service}: nie udało się pobrać FTP ({e}).").format(service=SOURCES[key], e=e))
+                continue
+            self._ftp_checked[key] = time.time()
+            if ftp and ftp != getattr(s, f"ftp_{key}"):
+                setattr(s, f"ftp_{key}", ftp)
+                changed = True
+                self.log(tr("{service}: FTP z profilu: {ftp} W.").format(service=SOURCES[key], ftp=ftp))
+        if changed:
+            s.save()
+
+    def _forget_ftp(self, key: str) -> None:
+        """Po wylogowaniu nie ma skąd wziąć nowego FTP, a stare z czasem przestałoby być prawdziwe."""
+        setattr(self.settings, f"ftp_{key}", 0)
+        self._ftp_checked.pop(key, None)
+        self.settings.save()
 
     def _download_feed(self, quiet: bool = False) -> None:
         """Tryb „pliki .fit z feedu”: pobiera nowe pliki z konta Zwift do folderu (wątek w tle).
@@ -685,7 +749,7 @@ class App(tk.Tk):
     def _update_strava_ui(self) -> None:
         connected = self.strava.logged_in or self.strava.has_saved_tokens()
         self._set_tile(self.btn_strava, connected, tr("Strava połączona"), tr("Połącz ze Stravą"))
-        if self._strava_waiting and not connected:
+        if self._strava_waiting:
             self.btn_strava.config(text=tr("Przerwij łączenie"), state="normal")
 
     def on_strava_button(self) -> None:
@@ -709,14 +773,14 @@ class App(tk.Tk):
             self.settings.save()
         self.run_bg(self._login_strava, cid, secret)
 
-    def _login_strava(self, cid: str, secret: str) -> None:
+    def _login_strava(self, cid: str, secret: str, write: bool = False) -> None:
         self.strava_cancel.clear()
         self._strava_waiting = True
         self.q.put(("strava",))
         self.log(tr("Strava: otwieram stronę zgody w przeglądarce — kliknij tam „Autoryzuj” (czekam do 3 min; "
                     "przycisk „Przerwij” kończy czekanie)."))
         try:
-            self.strava.login_in_browser(cid, secret, cancel=self.strava_cancel)
+            self.strava.login_in_browser(cid, secret, cancel=self.strava_cancel, write=write)
         except StravaBadClient as e:
             self.log(tr("Strava: {e}").format(e=e))
             self.call_main(lambda: messagebox.showerror("Strava", str(e), parent=self))
@@ -752,6 +816,85 @@ class App(tk.Tk):
         finally:
             self.q.put(("strava",))
         return False
+
+    def _ensure_strava_write(self) -> bool:
+        """Zgoda na zmianę aktywności na Stravie; gdy jej nie ma, prosi o nią w przeglądarce (wątek w tle)."""
+        if not self._ensure_strava():
+            return False
+        if not self.strava.can_write:
+            self._login_strava(self.strava.tok.get("client_id") or self.settings.strava_client_id,
+                               self.strava.tok.get("client_secret") or self.settings.strava_client_secret, write=True)
+        return self.strava.can_write
+
+    # ---------------------------------------- nazwa i opisy scalonego treningu na Stravie
+    def _strava_schedule(self, delay_ms: int | None = None) -> None:
+        """Scalony trening zwykle pojawia się na Stravie w ciągu kilku minut: przez kwadrans pytamy co minutę, potem co kwadrans."""
+        items = self._strava_todo.items
+        if not items:
+            self._strava_timer.cancel()
+            return
+        if delay_ms is None:
+            fresh = time.time() - max(p.added for p in items) < 15 * 60
+            delay_ms = 60_000 if fresh else 15 * 60_000
+        self._strava_timer.at(delay_ms)
+
+    def _strava_tick(self) -> None:
+        if self.busy:                       # coś trwa — spróbuj za chwilę
+            self._strava_schedule(15_000)
+            return
+        self.run_bg(self._strava_worker, quiet=True)
+        self._strava_schedule()
+
+    def _strava_worker(self) -> None:
+        for p in list(self._strava_todo.items):
+            if time.time() - p.added > strava_merge.GIVE_UP_S:
+                self._strava_todo.remove(p)
+                self._strava_failed(p, tr("scalony trening nie pojawił się tam w ciągu doby"))
+                continue
+            if not self._ensure_strava():
+                return
+            if not self.strava.can_write:
+                self._strava_todo.remove(p)
+                self._strava_failed(p, tr("brak zgody na zmianę aktywności"))
+                continue
+            try:
+                result, aid = strava_merge.apply(self.strava, p)
+            except StravaNeedsLogin as e:
+                self._strava_todo.remove(p)
+                self._strava_failed(p, str(e))
+                continue
+            except StravaError:                 # brak sieci albo limit zapytań — następna próba za chwilę
+                return
+            if result == strava_merge.WAIT:
+                continue
+            self._strava_todo.remove(p)
+            link = strava_merge.ACTIVITY_URL.format(aid)
+            if result == strava_merge.HAS_TEXT:
+                self.log(tr("Strava: „{name}” ma już opis, więc nic tam nie zmieniono — {link}").format(name=p.name, link=link))
+                continue
+            text = tr("Strava: „{name}” ma już nazwę i opisy pojedynczych jazd. Pojedyncze jazdy możesz tam usunąć.").format(name=p.name)
+            self.log(f"{text} {link}")
+            self.q.put(("notify", text))
+
+    def _strava_failed(self, p: strava_merge.Pending, why: str) -> None:
+        text = tr("Strava: nie udało się wpisać nazwy i opisów dla „{name}” ({why}).").format(name=p.name, why=why)
+        self.log(text + (tr(" Opisy do wklejenia:\n{text}").format(text=p.text) if p.text else ""))
+        self.q.put(("notify", text + tr(" Szczegóły w logu.")))
+
+    def _queue_strava_texts(self, entries: list[Entry], span: tuple[float, float], name: str) -> str:
+        """Odczytuje opisy pojedynczych jazd i zapamiętuje je dla scalonego treningu. Zwraca opis problemu albo pusty tekst."""
+        try:
+            if not self._ensure_strava():
+                raise StravaError(tr("brak połączenia ze Stravą"))
+            p = strava_merge.prepare(self.strava, [ride_span(e) for e in entries], span, name)
+        except StravaError as e:
+            return tr("Nie odczytano opisów pojedynczych jazd ze Stravy ({e}). Nie usuwaj ich tam jeszcze — scal te same jazdy "
+                      "jeszcze raz, a aplikacja tylko uzupełni opis.").format(e=e)
+        self._strava_todo.add(p)
+        self.log(tr("Strava: odczytano opisy z {n} pojedynczych jazd. Wpiszę je razem z nazwą, gdy scalony trening tam dotrze.").format(
+            n=len(p.singles)))
+        self.q.put(("strava_todo",))
+        return ""
 
     # ---------------------------------------------------------- stan pracy
     def _set_busy(self, busy: bool, ui: bool = True) -> None:
@@ -889,6 +1032,8 @@ class App(tk.Tk):
             self._update_zwift_ui()
         elif kind == "strava":
             self._update_strava_ui()
+        elif kind == "strava_todo":
+            self._strava_schedule(5_000)
         elif kind == "renames":
             self.renames, self.renames_info = args
             if self._names_win is not None and self._names_win.winfo_exists():
@@ -949,7 +1094,7 @@ class App(tk.Tk):
             if getattr(self, attr, None):
                 self.after_cancel(getattr(self, attr))
                 setattr(self, attr, None)
-        for attr in ("_auto_timer", "_names_timer"):
+        for attr in ("_auto_timer", "_names_timer", "_strava_timer"):
             if getattr(self, attr, None):
                 getattr(self, attr).cancel()
         if getattr(self, "tray", None):
@@ -1366,6 +1511,7 @@ class App(tk.Tk):
                 self._sync_zwift_full(entries)
             else:
                 self._sync_zwift(entries)
+        self._update_ftp(force=True)
 
     def _is_new(self, e: Entry) -> bool:
         return not e.error and not e.is_short and self.history.is_open(e)
@@ -1466,6 +1612,7 @@ class App(tk.Tk):
             self.tree.insert("", "end", iid=e.key, image=img, values=self._row_values(e),
                              tags=self._row_tags(i, tag))
         self.sorter.apply()
+        self.day_lines.refresh()
         self._update_counts()
         self._fit_name_column()
 
@@ -1741,6 +1888,7 @@ class App(tk.Tk):
     def _process_worker(self, keys: list[str], names: dict[str, str], send: bool,
                         entries: dict[str, Entry] | None = None, interactive: bool = True) -> list[str]:
         """Zwraca nazwy treningów wysłanych do Garmina."""
+        self._update_ftp()
         s = self.settings
         entries = entries if entries is not None else self.entries
         out_dir = s.processed_dir
@@ -1753,10 +1901,12 @@ class App(tk.Tk):
             try:
                 self.status(key, tr("przetwarzanie…"))
                 data = e.path.read_bytes()
-                res = rewrite_signature(data, product=s.product, serial=s.serial)
+                res, power = sign_ride(data, s.product, s.serial, s.ftp_for(self._source_of(e)))
                 out_path = out_dir / f"{e.out_stem}_garmin.fit"
                 out_path.write_bytes(res.data)
                 self.log(f"{label}: {res.before}  →  {res.after}")
+                if power:
+                    self.log(f"{label}: {power}")
                 for w in res.warnings:
                     self.log(tr("{label}: uwaga — {w}").format(label=label, w=w))
 
@@ -1853,25 +2003,28 @@ class App(tk.Tk):
             return
         entries = [self.entries[k] for k in keys]
         send = self.var_send.get()
-        done = [e for e in entries if self.history.is_done(e)]
-        if done and send and not messagebox.askyesno(
-                tr("Już w Garmin Connect"),
-                tr("Te treningi są już w Garmin Connect:\n")
-                + "\n".join(f"• {self.names.get(e)}" for e in done)
-                + tr("\n\nPo scaleniu pojawią się tam drugi raz — w scalonym treningu. Najpierw usuń je ręcznie w "
-                     "Garmin Connect.\n\nScalić i wysłać mimo to?"), icon="warning", parent=self):
-            return
         longest = max(entries, key=lambda e: e.summary.timer_s or e.summary.elapsed_s or 0)
         lines = "\n".join(f"• {e.start:%H:%M}  {self.names.get(e)}  ({fmt_duration(e.summary.elapsed_s)})"
                           for e in entries)
-        name = simpledialog.askstring(
-            tr("Scal i przetwórz"),
-            tr("Scalę {n} treningi z {start:%d.%m.%Y} w jeden:\n{lines}\n\nNazwa scalonego treningu:").format(n=len(entries), start=entries[0].start, lines=lines), initialvalue=self.names.get(longest), parent=self)
-        if name is None:
+        dlg = MergeDialog(self, tr("Treningi z {start:%d.%m.%Y} do scalenia w jeden ({n}):\n{lines}").format(
+            n=len(entries), start=entries[0].start, lines=lines), self.names.get(longest), send,
+            sum(self._single_in_garmin(e) for e in entries), self.strava.logged_in or self.strava.has_saved_tokens(),
+            self.strava.can_write)
+        if dlg.result is None:
             return
-        self.run_bg(self._merge_worker, entries, name.strip() or self.names.get(longest), send)
+        name, remove, texts = dlg.result
+        self.run_bg(self._merge_worker, entries, name, send, remove, texts)
 
-    def _merge_worker(self, entries: list[Entry], name: str, send: bool) -> None:
+    def _single_in_garmin(self, e: Entry) -> bool:
+        """Jazda jest w Garmin Connect jako osobna aktywność (a nie w scalonym treningu)."""
+        rec = self.history.get(e) or {}
+        return self.history.is_done(e) and not (rec.get("status") == "merged" and activity_id_from(str(rec.get("info") or "")))
+
+    def _merge_worker(self, entries: list[Entry], name: str, send: bool, remove: bool = False,
+                      texts: bool = False) -> None:
+        """Scala treningi i wysyła jako jeden. remove — po potwierdzeniu usuwa z Garmina pojedyncze jazdy; texts — przenosi na
+        Stravę nazwę i opisy jazd. Data utworzenia pliku jest zawsze przesunięta, żeby Strava nie wzięła go za duplikat pierwszej jazdy."""
+        self._update_ftp()
         s = self.settings
         keys = [e.key for e in entries]
 
@@ -1879,19 +2032,29 @@ class App(tk.Tk):
             for k in keys:
                 self.status(k, text, tag)
 
-        def finish(status: str, info: str) -> None:
+        def finish(info: str) -> None:
             for e in entries:
-                self.history.mark(e, status, info)
-                self.status(e.key, self.history.describe(e), "done" if status == "merged" else "")
+                self.history.mark(e, "merged", info)
+                self.status(e.key, self.history.describe(e), "done")
                 self.q.put(("uncheck", e.key))
+
+        def not_sent(status: str, info: str, text: str, tag: str = "") -> None:
+            """Scalony nie trafił do Garmina: jazda, która już tam jest, zachowuje swój wpis w historii."""
+            for e in entries:
+                if not self.history.is_done(e):
+                    self.history.mark(e, status, info)
+            status_all(text, tag)
+
+        def tell(text: str) -> None:
+            self.call_main(lambda: messagebox.showwarning(tr("Scal i przetwórz"), text, parent=self))
 
         try:
             status_all(tr("scalanie…"))
-            res = merge_fit([e.path.read_bytes() for e in entries])
-            sig = rewrite_signature(res.data, product=s.product, serial=s.serial)
             out_dir = s.processed_dir
             out_dir.mkdir(parents=True, exist_ok=True)
             out_path = out_dir / f"{entries[0].out_stem}_scalone_garmin.fit"
+            res = merge_fit([e.path.read_bytes() for e in entries], strava_shift(entries[0].path, out_path))
+            sig, power = sign_ride(res.data, s.product, merged_serial(s.serial), s.ftp_for(self._source_of(entries[0])))
             out_path.write_bytes(sig.data)
             summ = read_summary(sig.data)
             gaps = ", ".join(fmt_duration(g) for g in res.gaps_s)
@@ -1902,10 +2065,14 @@ class App(tk.Tk):
                 self.log(tr("{name}: jazda z {when} była w innym świecie Zwifta — bez trasy GPS, żeby mapa nie "
                             "skakała (moc, tętno i dystans zostają).").format(name=name, when=when))
             self.log(tr("{name}: podpis {after}").format(name=name, after=sig.after))
+            if power:
+                self.log(f"{name}: {power}")
             for w in res.warnings + sig.warnings:
                 self.log(tr("{name}: uwaga — {w}").format(name=name, w=w))
             if not send:
-                finish("merged_saved", str(out_path))
+                not_sent("merged_saved", str(out_path), tr("zapisano scalony plik (bez wysyłki)"))
+                for k in keys:
+                    self.q.put(("uncheck", k))
                 self.log(tr("{name}: plik do ręcznego importu: {out_path}").format(name=name, out_path=out_path))
                 return
             ok = self._ensure_garmin()
@@ -1914,26 +2081,49 @@ class App(tk.Tk):
                 status_all(tr("zapisano scalony plik (bez wysyłki)"))
                 self.log(tr("{name}: plik do ręcznego importu: {out_path}").format(name=name, out_path=out_path))
                 return
-            status_all(tr("wysyłanie do Garmina…"))
+            notes = []
+            if texts:
+                status_all(tr("czekam na zgodę Stravy…") if not self.strava.can_write else tr("wysyłanie do Garmina…"))
+                if not self._ensure_strava_write():
+                    texts = False
+                    notes.append(tr("Nazwa i opisy nie zostaną przeniesione na Stravę, bo aplikacja nie ma na to zgody. Żeby to "
+                                    "zrobić, scal te same jazdy jeszcze raz — drugi raz się nie wyślą."))
+            journal = self.journal or Journal(cfg.JOURNAL_PATH)
+            span = (summ.start, summ.start + (summ.elapsed_s or 0))
+            args = (out_path, span, entries, self.uploader,
+                    RunConfig(out_dir, s.activity_backup_dir, s.product, s.serial, s.garmin_mode), name, remove,
+                    journal.our_ids() | set(our_rides_from_history(self.history.data)), journal.merged_ids(), self.log, status_all)
             try:
                 try:
-                    info = self.uploader.send(out_path, s.garmin_mode)
+                    sent = send_merged(*args)
                 except GarminNeedsLogin:
                     if not self._ensure_garmin():
                         raise
-                    info = self.uploader.send(out_path, s.garmin_mode)
-                status_all(tr("nadawanie nazwy w Garmin…"))
-                info = self.uploader.name_uploaded(summ.start, s.serial, name, activity_id_from(info)) or info
-                finish("merged", info)
-                self.log(tr("{name}: wysłano do Garmin Connect — {info}").format(name=name, info=info))
-            except DuplicateActivity as ex:
-                finish("merged", str(ex))
+                    sent = send_merged(*args)
+            except MergedRejected as ex:
+                not_sent("failed", str(ex), tr("Garmin odrzucił scalony plik"), "error")
                 self.log(f"{name}: {ex}")
+                tell(tr("{ex}\n\nPojedyncze jazdy zostają w Garmin Connect bez zmian.").format(ex=ex))
+                return
             except GarminError as ex:
-                for e in entries:
-                    self.history.mark(e, "failed", str(ex))
-                status_all(tr("błąd wysyłki — scalony plik zapisany"), "error")
+                not_sent("failed", str(ex), tr("błąd wysyłki — scalony plik zapisany"), "error")
                 self.log(tr("{name}: wysyłka nieudana ({ex}). Zaimportuj ręcznie: {out_path}").format(name=name, ex=ex, out_path=out_path))
+                return
+            info = ACTIVITY_URL.format(sent.id) if sent.id else tr("wysłano (Garmin przetwarza plik)")
+            finish(info)
+            if sent.already:
+                self.log(tr("{name}: scalony trening już jest w Garmin Connect, nie wysłano go drugi raz — {info}").format(name=name, info=info))
+            else:
+                self.log(tr("{name}: wysłano do Garmin Connect — {info}").format(name=name, info=info))
+            if sent.deleted:
+                self.log(tr("{name}: usunięto z Garmin Connect pojedyncze jazdy: {n}. Kopie są w folderze {folder}").format(
+                    name=name, n=len(sent.deleted), folder=s.activity_backup_dir))
+            if texts and (problem := self._queue_strava_texts(entries, span, name)):
+                notes.append(problem)
+            if notes := sent.problems + notes:
+                for text in notes:
+                    self.log(tr("{name}: uwaga — {w}").format(name=name, w=text))
+                tell(tr("Scalony trening został wysłany, ale:\n\n{text}").format(text="\n\n".join(notes)))
         except (FitError, OSError) as ex:
             status_all(tr("błąd scalania: {ex}").format(ex=ex), "error")
             self.log(tr("Scalanie: {ex}").format(ex=ex))
@@ -2047,8 +2237,9 @@ class App(tk.Tk):
         for r in plan:
             r.undone = r.act.id in undone
         n_undone = sum(1 for r in plan if r.undone)
-        if quiet:                            # automat nie wraca do cofniętych zmian
-            plan = [r for r in plan if not r.undone]
+        if quiet:                            # automat nie wraca do cofniętych zmian i zostawia scalonym nazwę z okna scalania
+            merged = {activity_id_from(str(r.get("info") or "")) for r in self.history.data.values() if r.get("status") == "merged"}
+            plan = [r for r in plan if not r.undone and r.act.id not in merged]
         n_z = sum(1 for r in plan if r.source == "Zwift")
         info = tr("Do zmiany: {n} — {x} ze Stravy, {n_z} z listy Trainers2Connect.").format(n=len(plan), x=len(plan) - n_z, n_z=n_z)
         if st["zwift_skipped"]:
@@ -2242,9 +2433,10 @@ class App(tk.Tk):
         if not self._ensure_garmin():
             self.q.put(("garmin",))
             return
+        self._update_ftp()
         s = self.settings
         rc = RunConfig(s.processed_dir, s.activity_backup_dir, s.product, s.serial, s.garmin_mode,
-                       watch_effect=s.switch_watch_effect)
+                       ftp=lambda e: s.ftp_for(self._source_of(e)), watch_effect=s.switch_watch_effect)
         ok = failed = errors_in_row = 0
         for i, g in enumerate(groups):
             if self.stop_event.is_set():

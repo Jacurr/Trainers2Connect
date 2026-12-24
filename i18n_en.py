@@ -145,10 +145,76 @@ EN: dict[str, str] = {
         "Already sent",
     "przetwarzanie…":
         "processing…",
-    "Już w Garmin Connect":
-        "Already in Garmin Connect",
-    "Scalę {n} treningi z {start:%d.%m.%Y} w jeden:\n{lines}\n\nNazwa scalonego treningu:":
-        "I will merge {n} workouts from {start:%d.%m.%Y} into one:\n{lines}\n\nName of the merged workout:",
+    "Treningi z {start:%d.%m.%Y} do scalenia w jeden ({n}):\n{lines}":
+        "Workouts from {start:%d.%m.%Y} to merge into one ({n}):\n{lines}",
+    "Nazwa scalonego treningu":
+        "Name of the merged workout",
+    "Usuń pojedyncze jazdy z Garmin Connect (jest ich tam: {n})":
+        "Delete the individual rides from Garmin Connect (there now: {n})",
+    "Dopiero wtedy, gdy scalony trening będzie już w Garmin Connect. Wcześniej aplikacja zapisze ich kopie. Jeśli zostaną, dystans, TSS i obciążenie policzą się podwójnie.":
+        "Only once the merged workout is in Garmin Connect. The app saves copies of them first. If they stay, distance, TSS and training load count twice.",
+    "Scal i wyślij":
+        "Merge and send",
+    "Scal i zapisz":
+        "Merge and save",
+    "Garmin odrzucił scalony plik":
+        "Garmin rejected the merged file",
+    "{ex}\n\nPojedyncze jazdy zostają w Garmin Connect bez zmian.":
+        "{ex}\n\nThe individual rides stay in Garmin Connect unchanged.",
+    "Garmin uznał scalony trening za duplikat i go nie przyjął. Może tam być inny scalony trening, który zaczyna się tą samą jazdą — usuń go i spróbuj ponownie.":
+        "Garmin took the merged workout for a duplicate and did not accept it. There may be another merged workout there that starts with the same ride — delete it and try again.",
+    "{name}: scalony trening już jest w Garmin Connect, nie wysłano go drugi raz — {info}":
+        "{name}: the merged workout is already in Garmin Connect, so it was not sent again — {info}",
+    "{name}: usunięto z Garmin Connect pojedyncze jazdy: {n}. Kopie są w folderze {folder}":
+        "{name}: individual rides deleted from Garmin Connect: {n}. Copies are in the folder {folder}",
+    "Scalony trening został wysłany, ale:\n\n{text}":
+        "The merged workout was sent, but:\n\n{text}",
+    "Garmin jeszcze go nie pokazuje. Sprawdź za kilka minut w Garmin Connect, czy się pojawił.":
+        "Garmin does not show it yet. Check in Garmin Connect in a few minutes whether it has appeared.",
+    "Pojedyncze jazdy zostały w Garmin Connect. Usuń je ręcznie, gdy scalony trening już tam będzie.":
+        "The individual rides are still in Garmin Connect. Delete them manually once the merged workout is there.",
+    "Jazda „{name}” ({start:%H:%M}) została w Garmin Connect, bo ma dane z zegarka, których nie ma w scalonym treningu.":
+        "The ride “{name}” ({start:%H:%M}) stayed in Garmin Connect because it has watch data that the merged workout doesn’t.",
+    "  nie znaleziono w Garmin Connect pojedynczych jazd: {n} z {total} (nie było ich tam albo są już usunięte)":
+        "  individual rides not found in Garmin Connect: {n} of {total} (never there or already deleted)",
+    "Nie usunięto wszystkich pojedynczych jazd ({e}). Usuń pozostałe ręcznie w Garmin Connect.":
+        "Not all individual rides were deleted ({e}). Delete the rest manually in Garmin Connect.",
+    "czekam, aż Garmin pokaże scalony trening…":
+        "waiting for Garmin to show the merged workout…",
+    "usuwanie pojedynczych jazd ({n}/{total})…":
+        "deleting the individual rides ({n}/{total})…",
+    "Przenieś na Stravę nazwę i opisy pojedynczych jazd":
+        "Copy the name and the individual rides’ descriptions to Strava",
+    "Opisy to na przykład nazwy tras ze Zwifta. Pojedyncze jazdy usuń potem na Stravie ręcznie, bo aplikacja nie może tego zrobić.":
+        "The descriptions are, for example, Zwift route names. Then delete the individual rides on Strava manually, because the app can’t do it.",
+    " Najpierw połącz aplikację ze Stravą (przycisk u góry okna).":
+        " Connect the app to Strava first (button at the top of the window).",
+    " Za pierwszym razem Strava poprosi w przeglądarce o zgodę na zmianę aktywności.":
+        " The first time, Strava asks in the browser for permission to change activities.",
+    "scalony trening nie pojawił się tam w ciągu doby":
+        "the merged workout did not appear there within a day",
+    "brak zgody na zmianę aktywności":
+        "no permission to change activities",
+    "brak połączenia ze Stravą":
+        "not connected to Strava",
+    "Strava: „{name}” ma już opis, więc nic tam nie zmieniono — {link}":
+        "Strava: “{name}” already has a description, so nothing was changed there — {link}",
+    "Strava: „{name}” ma już nazwę i opisy pojedynczych jazd. Pojedyncze jazdy możesz tam usunąć.":
+        "Strava: “{name}” now has its name and the individual rides’ descriptions. You can delete the individual rides there.",
+    "Strava: nie udało się wpisać nazwy i opisów dla „{name}” ({why}).":
+        "Strava: could not set the name and descriptions for “{name}” ({why}).",
+    " Opisy do wklejenia:\n{text}":
+        " Descriptions to paste:\n{text}",
+    " Szczegóły w logu.":
+        " See the log for details.",
+    "Nie odczytano opisów pojedynczych jazd ze Stravy ({e}). Nie usuwaj ich tam jeszcze — scal te same jazdy jeszcze raz, a aplikacja tylko uzupełni opis.":
+        "Could not read the individual rides’ descriptions from Strava ({e}). Don’t delete them there yet — merge the same rides again and the app will only fill in the description.",
+    "Strava: odczytano opisy z {n} pojedynczych jazd. Wpiszę je razem z nazwą, gdy scalony trening tam dotrze.":
+        "Strava: read the descriptions of {n} individual rides. I will add them with the name once the merged workout gets there.",
+    "czekam na zgodę Stravy…":
+        "waiting for Strava permission…",
+    "Nazwa i opisy nie zostaną przeniesione na Stravę, bo aplikacja nie ma na to zgody. Żeby to zrobić, scal te same jazdy jeszcze raz — drugi raz się nie wyślą.":
+        "The name and descriptions will not be copied to Strava because the app has no permission for it. To do it, merge the same rides again — they will not be sent a second time.",
     "zapisano scalony plik (bez wysyłki)":
         "merged file saved (not sent)",
     "błąd":
@@ -239,8 +305,6 @@ EN: dict[str, str] = {
         "Enter the verification code from Garmin (e-mail/SMS/app):",
     "zapisano plik (bez wysyłki)":
         "file saved (not sent)",
-    "\n\nPo scaleniu pojawią się tam drugi raz — w scalonym treningu. Najpierw usuń je ręcznie w Garmin Connect.\n\nScalić i wysłać mimo to?":
-        "\n\nAfter merging they will appear there a second time — in the merged workout. Delete them manually in Garmin Connect first.\n\nMerge and send anyway?",
     "{name}: scalono {parts} pliki — {x:.2f} km, czas jazdy {fmt_duration}, łącznie z przerwami {fmt_duration2} (przerwy: {gaps}).":
         "{name}: merged {parts} files — {x:.2f} km, moving time {fmt_duration}, total with breaks {fmt_duration2} (breaks: {gaps}).",
     "{name}: podpis {after}":
@@ -281,8 +345,6 @@ EN: dict[str, str] = {
         "{n} of the selected workouts have already been sent to Garmin. Send them again?",
     "błąd wysyłki — plik zapisany":
         "upload error — file saved",
-    "Te treningi są już w Garmin Connect:\n":
-        "These workouts are already in Garmin Connect:\n",
     "{name}: jazda z {when} była w innym świecie Zwifta — bez trasy GPS, żeby mapa nie skakała (moc, tętno i dystans zostają).":
         "{name}: the ride from {when} was in a different Zwift world — no GPS track, so the map does not jump (power, heart rate and distance are kept).",
     "{name}: uwaga — {w}":
@@ -372,12 +434,30 @@ EN: dict[str, str] = {
     "produkt {pid}":
         "product {pid}",
     # dialogs.py
-    "Strava wymaga własnej, darmowej „aplikacji API” (jednorazowo):\n1. Otwórz strava.com/settings/api (przycisk niżej) i utwórz aplikację: nazwa dowolna, np. „Trainers2Connect”, kategoria dowolna, Website np. http://localhost, Authorization Callback Domain: localhost.\n2. Skopiuj tutaj „Client ID” i „Client Secret”.\n3. Kliknij „Połącz” — w przeglądarce otworzy się strona Stravy; kliknij tam „Autoryzuj”.\n\nAplikacja tylko czyta listę Twoich aktywności (nazwy i godziny) — niczego na Stravie nie zmienia. Hasło do Stravy wpisujesz wyłącznie na stronie Stravy.":
-        "Strava requires your own free “API application” (one-time setup):\n1. Open strava.com/settings/api (button below) and create an application: any name, e.g. “Trainers2Connect”, any category, Website e.g. http://localhost, Authorization Callback Domain: localhost.\n2. Copy the “Client ID” and “Client Secret” here.\n3. Click “Connect” — the Strava page opens in your browser; click “Authorize” there.\n\nThe app only reads the list of your activities (names and times) — it changes nothing on Strava. You enter your Strava password only on the Strava website.",
+    "Strava wymaga własnej „aplikacji API”, a od czerwca 2026 do jej używania zwykle także płatnej subskrypcji Stravy. Bez połączenia ze Stravą reszta programu działa normalnie.\n\nJednorazowo:\n1. Otwórz strava.com/settings/api (przycisk niżej) i utwórz aplikację: nazwa dowolna, np. „Trainers2Connect”, kategoria dowolna, Website np. http://localhost, Authorization Callback Domain: localhost.\n2. Skopiuj tutaj „Client ID” i „Client Secret”.\n3. Kliknij „Połącz” — w przeglądarce otworzy się strona Stravy; kliknij tam „Autoryzuj”.\n\nAplikacja tylko czyta listę Twoich aktywności. Zmienić może wyłącznie nazwę i opis scalonego treningu — jeśli włączysz to przy scalaniu, Strava poprosi o osobną zgodę. Hasło do Stravy wpisujesz wyłącznie na stronie Stravy.":
+        "Strava requires your own “API application” and, since June 2026, usually also a paid Strava subscription to use it. Without a Strava connection the rest of the app works normally.\n\nOne-time setup:\n1. Open strava.com/settings/api (button below) and create an application: any name, e.g. “Trainers2Connect”, any category, Website e.g. http://localhost, Authorization Callback Domain: localhost.\n2. Copy the “Client ID” and “Client Secret” here.\n3. Click “Connect” — the Strava page opens in your browser; click “Authorize” there.\n\nThe app only reads the list of your activities. The only thing it can change is the name and description of a merged workout — if you turn that on when merging, Strava asks for a separate permission. You enter your Strava password only on the Strava website.",
     "Pomoc — Trainers2Connect":
         "Help — Trainers2Connect",
     "Połączenie ze Stravą":
         "Strava connection",
+    "Moc progowa (FTP)":
+        "Threshold power (FTP)",
+    "Z profilu Zwift / MyWhoosh ({values})":
+        "From the Zwift / MyWhoosh profile ({values})",
+    "jeszcze nie pobrano":
+        "not fetched yet",
+    "Własne:":
+        "Custom:",
+    "W (puste — bez TSS)":
+        "W (empty — no TSS)",
+    "Z FTP aplikacja liczy TSS, IF i moc znormalizowaną i dopisuje je do wysyłanych jazd, także tych z danymi z zegarka.":
+        "From your FTP the app calculates TSS, IF and normalized power and adds them to the rides it uploads, including those with watch data.",
+    "{service}: nie udało się pobrać FTP ({e}).":
+        "{service}: couldn’t fetch your FTP ({e}).",
+    "{service}: FTP z profilu: {ftp} W.":
+        "{service}: FTP from your profile: {ftp} W.",
+    "FTP: od {min} do {max} W albo puste pole.":
+        "FTP: from {min} to {max} W, or an empty field.",
     "Folder na przetworzone pliki i kopie zapasowe":
         "Folder for processed files and backups",
     "Podfoldery:\n• {processed} — pliki .fit z podpisem Garmina\n• {activities} — aktywności usunięte z Garmin Connect przy podmianie\n• {names} — dawne nazwy aktywności zmienionych w Garmin Connect":
@@ -434,10 +514,10 @@ EN: dict[str, str] = {
         "Serial number",
     "Producent w pliku zawsze: garmin (1). Numery modeli z oficjalnego Garmin FIT SDK.":
         "Manufacturer in the file is always: garmin (1). Model numbers from the official Garmin FIT SDK.",
-    "Import — Garmin nie wyśle aktywności dalej do Stravy (zalecane)":
-        "Import — Garmin will not forward the activity to Strava (recommended)",
-    "Zwykły upload — jak przez stronę; może trafić do Stravy jako duplikat":
-        "Regular upload — like the website; may reach Strava as a duplicate",
+    "Import (zalecane)":
+        "Import (recommended)",
+    "Zwykły upload — jak przez stronę Garmin Connect":
+        "Regular upload — like the Garmin Connect website",
     "Automatycznie wysyłaj nowe treningi (także po zamknięciu okna)":
         "Automatically send new workouts (also after you close the window)",
     "Sprawdzaj folder co":
@@ -488,8 +568,8 @@ EN: dict[str, str] = {
         "Trainers2Connect {VERSION}",
     "Zaloguj się do {service}":
         "Log in to {service}",
-    " Konto Zwift służy tylko do pobrania nazw i plików .fit aktywności.":
-        " The Zwift account is only used to download activity names and .fit files.",
+    " Konto Zwift służy tylko do pobrania nazw i plików .fit aktywności oraz Twojego FTP.":
+        " The Zwift account is only used to download activity names and .fit files, and your FTP.",
     # fit_merge.py
     "to nie jest plik FIT":
         "this is not a FIT file",
@@ -515,6 +595,11 @@ EN: dict[str, str] = {
         "file no. {i} has {n} sessions — only single workouts can be merged",
     "plik nr {i} nie ma czasu startu lub końca":
         "file no. {i} has no start or end time",
+    # power_stats.py
+    "TSS {tss:.0f}, IF {intensity:.2f}, moc znormalizowana {np:.0f} W (FTP {ftp} W)":
+        "TSS {tss:.0f}, IF {intensity:.2f}, normalized power {np:.0f} W (FTP {ftp} W)",
+    "nie policzono TSS ({e})":
+        "TSS not calculated ({e})",
     # fit_signature.py
     "brak":
         "none",
@@ -1065,8 +1150,8 @@ EN: dict[str, str] = {
         "{feed}: could not download files ({e}).",
     "{feed}: nie można zapisać pliku w {folder} ({e}).":
         "{feed}: cannot save a file in {folder} ({e}).",
-    " Konto {service} służy tylko do pobrania nazw i plików .fit aktywności.":
-        " The {service} account is used only to download activity names and .fit files.",
+    " Konto {service} służy tylko do pobrania nazw i plików .fit aktywności oraz Twojego FTP.":
+        " The {service} account is only used to download activity names and .fit files, and your FTP.",
     "{service}: pobrany plik nie jest plikiem .fit":
         "{service}: the downloaded file is not a .fit file",
     "{service} udostępnia ten trening tylko jako GPX, bez pliku .fit":
@@ -1218,8 +1303,8 @@ EN: dict[str, str] = {
         "calculated by Garmin",
     "z zegarka":
         "from the watch",
-    "\n\nDo {n} jazd zostaną dołączone dane z zegarka — taka aktywność ma podpis zegarka, a nie urządzenia z Ustawień. Efekt treningowy i obciążenie: {effect}.":
-        "\n\nWatch data will be added to {n} rides — such an activity is signed as the watch, not as the device from Settings. Training effect and load: {effect}.",
+    "\n\nDo {n} jazd zostaną dołączone dane z zegarka. Efekt treningowy i obciążenie: {effect}.":
+        "\n\nWatch data will be added to {n} rides. Training effect and load: {effect}.",
     "wysłana wcześniej":
         "uploaded earlier",
     "z danymi z zegarka":

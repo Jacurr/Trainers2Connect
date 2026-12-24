@@ -159,6 +159,11 @@ class ZwiftClient:
                 break
         return sorted(out.values(), key=lambda a: a.start, reverse=True)
 
+    def ftp(self):
+        """FTP z profilu, tak jak podał je Zwift (sprawdza je power_stats.valid_ftp)."""
+        profile = self._get("/profiles/me")
+        return profile.get("ftp") if isinstance(profile, dict) else None
+
     def download_fit(self, act: ZwiftActivity) -> bytes:
         """Plik .fit aktywności z konta Zwift. Gdy feed nie podał adresu — pyta o szczegóły aktywności."""
         url = act.fit_url

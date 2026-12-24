@@ -38,6 +38,7 @@ class ColumnSorter:
         self.tree, self.key = tree, key
         self.col: str | None = None
         self.reverse = False
+        self.on_apply = lambda: None         # wołane po ułożeniu wierszy od nowa
         self.titles = {c: tree.heading(c, "text") for c in tree["columns"]}
         for c in self.titles:
             tree.heading(c, command=lambda c=c: self.click(c))
@@ -61,6 +62,67 @@ class ColumnSorter:
             self.tree.move(k, "", i)
             tags = [t for t in self.tree.item(k, "tags") if t != "alt"]
             self.tree.item(k, tags=tags + ["alt"] if i % 2 else tags)     # naprzemienne tło od nowa
+        self.on_apply()
+
+
+class DayLines:
+    """Grubsza kreska między treningami z różnych dni. Treeview nie rysuje linii, więc na granicach dni leżą na nim wąskie
+    ramki, ustawiane od nowa po przewinięciu, zmianie rozmiaru i ułożeniu listy.
+
+    day(iid) zwraca dzień wiersza; on() — czy lista jest teraz ułożona według dni (inaczej kresek nie ma)."""
+
+    def __init__(self, tree, day, on, color: str, scale: float) -> None:
+        self.tree, self.day, self.on = tree, day, on
+        self.color, self.thick, self.inset = color, max(2, round(2 * scale)), round(4 * scale)
+        self.lines: list = []
+        self._pending = None
+        tree.bind("<Configure>", self.refresh, add="+")
+        tree.bind("<Destroy>", self._stop, add="+")
+
+    def refresh(self, _event=None) -> None:
+        if self._pending is None:                # kilka zmian naraz (wypełnianie listy) — jedno rysowanie
+            self._pending = self.tree.after_idle(self._draw)
+
+    def _stop(self, _event=None) -> None:
+        if self._pending is not None:
+            self.tree.after_cancel(self._pending)
+            self._pending = None
+
+    def _draw(self) -> None:
+        self._pending = None
+        rows = self.tree.get_children()
+        first, last = self.tree.yview()
+        lo, hi = int(first * len(rows)), int(last * len(rows)) + 2           # tylko wiersze, które widać
+        tops = []
+        if self.on():
+            for i in day_breaks([self.day(k) for k in rows[lo:hi]]):
+                if box := self.tree.bbox(rows[lo + i]):
+                    tops.append(box[1])
+        while len(self.lines) < len(tops):
+            self.lines.append(self._line())
+        for line, y in zip(self.lines, tops):
+            line.place(x=self.inset, y=y - self.thick // 2, relwidth=1, width=-2 * self.inset, height=self.thick)
+        for line in self.lines[len(tops):]:
+            line.place_forget()
+
+    def _line(self):
+        import tkinter as tk
+        line = tk.Frame(self.tree, background=self.color)
+        line.lower()                             # pod polem edycji nazwy
+        for event in ("<Button-1>", "<Double-1>", "<MouseWheel>"):     # kreska nie zasłania wierszy przed myszą
+            line.bind(event, lambda e, name=event: self._pass_on(line, name, e))
+        return line
+
+    def _pass_on(self, line, name: str, e) -> str:
+        more = {"delta": e.delta} if name == "<MouseWheel>" else {}
+        self.tree.event_generate("<Button-1>" if name == "<Double-1>" else name, x=line.winfo_x() + e.x, y=line.winfo_y() + e.y,
+                                 state=e.state, **more)
+        return "break"
+
+
+def day_breaks(days: list) -> list[int]:
+    """Numery wierszy, od których zaczyna się inny dzień niż w wierszu wyżej."""
+    return [i for i in range(1, len(days)) if days[i] != days[i - 1]]
 
 
 class ProgressMixin:

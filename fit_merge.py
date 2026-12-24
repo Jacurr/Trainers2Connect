@@ -31,6 +31,7 @@ META = {MESG_DEVICE_INFO, MESG_FIELD_DESCRIPTION, MESG_DEVELOPER_DATA_ID, 2, 3, 
 
 F_TIMESTAMP = 253
 F_MESSAGE_INDEX = 254
+FILE_CREATED = 4
 REC_DISTANCE = 5
 REC_ACCUMULATED_POWER = 29
 
@@ -247,8 +248,14 @@ def _timer_kinds(part: _Part) -> list[int | None]:
     return [m.get(E_TYPE) for m in part.msgs if m.d.global_num == MESG_EVENT and m.get(E_EVENT) == EVENT_TIMER]
 
 
-def merge_fit(datas: list[bytes]) -> MergeResult:
-    """Skleja pliki FIT jednego sportu w jeden trening (kolejność wg czasu startu)."""
+def file_created(data: bytes) -> int | None:
+    """Data utworzenia pliku (file_id), w sekundach czasu FIT."""
+    return next((m.get(FILE_CREATED) for m in _parse(data)[0] if m.d.global_num == MESG_FILE_ID), None)
+
+
+def merge_fit(datas: list[bytes], created_shift_s: int = 0) -> MergeResult:
+    """Skleja pliki FIT jednego sportu w jeden trening (kolejność wg czasu startu).
+    created_shift_s — o ile przesunąć datę utworzenia pliku, przejętą z pierwszej jazdy (po niej Strava rozpoznaje duplikaty)."""
     if len(datas) < 2:
         raise FitError(tr("do scalenia potrzebne są co najmniej dwa pliki"))
     parts: list[_Part] = []
@@ -311,6 +318,8 @@ def merge_fit(datas: list[bytes]) -> MergeResult:
                 if strip[i]:
                     m.clear(REC_LAT)
                     m.clear(REC_LON)
+            elif g == MESG_FILE_ID and (created := m.get(FILE_CREATED)) is not None:
+                m.set(FILE_CREATED, created + created_shift_s)
             elif g == MESG_LAP:
                 m.set(F_MESSAGE_INDEX, n_laps)
                 n_laps += 1

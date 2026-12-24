@@ -1,12 +1,21 @@
 """Łączenie nagrania z zegarka Garmin z tą samą jazdą z pliku Zwifta albo MyWhoosh („plik jazdy”).
 
 Wynik to jedna jazda = jeden plik FIT. Z pliku jazdy pochodzą: oś czasu, trasa, wysokość, prędkość, dystans, przewyższenie,
-okrążenia i pauzy. Z zegarka: tętno, moc, kadencja, stamina, oddech, Body Battery, temperatura i HRV oraz podpis urządzenia.
+okrążenia i pauzy. Z zegarka: tętno, moc, kadencja, stamina, oddech, Body Battery, temperatura i HRV.
 Zaniki mocy i sekundy, których zegarek nie nagrał, uzupełnia plik jazdy. Jedno nagranie z zegarka może służyć kilku jazdom
 (rozgrzewka i wyścig): podsumowanie każdej liczymy od nowa z jej własnych punktów.
 
+Podpis urządzenia zmienia potem switcher.prepare_with_watch — na wybrane w aplikacji, jak w każdej innej jeździe. Dlatego tu
+usuwamy też model i wersję oprogramowania zegarka z opisu jego wbudowanych czujników.
+
+Data utworzenia pliku (file_id) zostaje z pliku jazdy: Garmin przekazuje jazdę do Stravy także w trybie „import”, a Strava po tej
+dacie poznaje, że ma ją już ze Zwifta, i odrzuca duplikat (próba 2026-12-24; z inną datą jazda pojawiała się tam drugi raz).
+
 Efekt treningowy i obciążenie z zegarka dotyczą całego nagrania i jego własnej mocy, więc domyślnie ich nie przenosimy —
 Garmin liczy je sam po wysłaniu pliku, tak jak dla zwykłej jazdy ze Zwifta.
+
+FTP w zegarku bywa nieaktualne albo zaniżone (zaniki mocy w nagraniach, tu uzupełnione), więc TSS i IF liczymy z FTP
+podanego przez aplikację (profil Zwift / MyWhoosh albo Ustawienia), a z zegarka tylko, gdy innego nie ma.
 """
 
 from __future__ import annotations
@@ -15,19 +24,24 @@ from dataclasses import dataclass, field
 
 from fit_merge import (E_EVENT, E_TYPE, EVENT_TIMER, F_MESSAGE_INDEX, F_TIMESTAMP, MESG_ACTIVITY, MESG_EVENT, MESG_LAP,
                        SEMICIRCLE, TIMER_START, TIMER_STOP_ALL, Msg, _km, _parse, _timer_event, _Writer, fit_file)
-from fit_signature import (FILE_ID_MANUFACTURER, MANUFACTURER_GARMIN, MESG_FILE_ID, MESG_RECORD, MESG_SESSION, Definition,
-                           FieldDef, FitError)
+from fit_signature import (DEV_INFO_DEVICE_INDEX, DEV_INFO_PRODUCT, DEVICE_INDEX_CREATOR, FILE_ID_MANUFACTURER, MANUFACTURER_GARMIN,
+                           MESG_DEVICE_INFO, MESG_FILE_ID, MESG_RECORD, MESG_SESSION, Definition, FieldDef, FitError)
 from i18n import tr
+from power_stats import S_FTP, normalized_power
 
 MESG_SPORT = 12
+MESG_ZONES = 7                          # ustawienia stref w zegarku, też z FTP
+ZONES_FTP = 3
 MESG_EFFECT = 140                       # efekt treningowy, obciążenie, regeneracja (wyliczenia zegarka)
 WHOLE_RECORDING = {216, 113, 312, 313}  # strefy, rekordy i podziały policzone dla całego nagrania
 STREAM = {78, 104, 233}                 # HRV i dane pomocnicze zapisywane między punktami
 VIRTUAL = 58                            # sub_sport „virtual_activity”
 FILE_ID_CREATED = 4
+MESG_FILE_CREATOR = 49                  # wersja oprogramowania urządzenia
+DEV_INFO_SOFTWARE, DEV_INFO_SOURCE, SOURCE_LOCAL = 5, 25, 5     # source_type „local”: część samego zegarka
 S_EFFECT, S_EFFECT_FIELDS = 24, {137, 168, 188}     # aerobowy; beztlenowy, obciążenie, główna korzyść
 
-SINT32, UINT32 = 0x85, 0x86
+SINT32, UINT32, UINT16 = 0x85, 0x86, 0x84
 LAT, LON, ALT, DIST, SPEED, HR, CAD, POWER, ACC_POWER = 0, 1, 78, 5, 73, 3, 4, 7, 29
 OLD_ALT, OLD_SPEED = 2, 6               # starszy zapis tych samych wielkości (ta sama skala)
 FROM_RIDE = {LAT, LON, ALT, DIST, SPEED, OLD_ALT, OLD_SPEED, ACC_POWER}    # tych pól zegarka nie przepisujemy
@@ -64,11 +78,11 @@ def _by_time(msgs: list[Msg]) -> dict[int, Msg]:
 
 
 def _extend(m: Msg, fields: list[tuple[int, int]]) -> Msg:
-    """Kopia wiadomości z dodatkowymi (pustymi) polami 4-bajtowymi, których nie miała; bez pól programisty."""
+    """Kopia wiadomości z dodatkowymi (pustymi) polami, których nie miała; bez pól programisty."""
     size = sum(f.size for f in m.d.fields)
     have = {f.num for f in m.d.fields}
-    new = [FieldDef(n, 4, base) for n, base in fields if n not in have]
-    out = Msg(Definition(m.d.global_num, m.d.big_endian, m.d.fields + new, []), m.body[:size] + bytes(4 * len(new)))
+    new = [FieldDef(n, 2 if base == UINT16 else 4, base) for n, base in fields if n not in have]
+    out = Msg(Definition(m.d.global_num, m.d.big_endian, m.d.fields + new, []), m.body[:size] + bytes(sum(f.size for f in new)))
     for f in new:
         out.clear(f.num)
     return out
@@ -151,9 +165,9 @@ def _cut_teleports(records: list[Msg]) -> None:
 class _Stats:
     """Pola sesji policzone z połączonych punktów (cała jazda albo okrążenie)."""
 
-    def __init__(self, session: Msg, records: list[Msg]):
+    def __init__(self, session: Msg, records: list[Msg], ftp: int = 0):
         self.s = session
-        self.ftp = session.get(45)
+        self.ftp = ftp or session.get(S_FTP)
         self.rest = session.get(196) or 0                      # kalorie spoczynkowe całego nagrania
         self.active = max((session.get(11) or 0) - self.rest, 0)
         self.work = session.get(48) or sum(r.get(POWER) or 0 for r in records) or 1
@@ -174,12 +188,7 @@ class _Stats:
         alt = [v / 5 - 500 for v in col(ALT)]
         lat, lon, potential, stamina, battery = col(LAT), col(LON), col(137), col(138), col(143)
         total = sum(power)
-        run, roll = sum(power[:30]), []                        # średnia 30 s → moc znormalizowana
-        for i in range(30, len(power) + 1):
-            roll.append(run / 30)
-            if i < len(power):
-                run += power[i] - power[i - 30]
-        np = _mean([x ** 4 for x in roll]) ** 0.25 if roll else None
+        np = normalized_power(power)
         intensity = np / self.ftp if np and self.ftp else None
         # kalorii i utraty wody nie ma w punktach: aktywne dzielimy według pracy, spoczynkowe według czasu
         share = total / self.work
@@ -200,9 +209,9 @@ class _Stats:
             29: north, 30: east, 31: south, 32: west, 126: heights[0], 127: heights[1], 128: heights[2]}
 
 
-def merge_watch(watch: bytes, ride: bytes, keep_effect: bool = False) -> WatchMerge:
+def merge_watch(watch: bytes, ride: bytes, keep_effect: bool = False, ftp: int = 0) -> WatchMerge:
     """Jazda z pliku `ride` z danymi z nagrania zegarka `watch`. keep_effect — zostaw efekt treningowy i obciążenie
-    policzone przez zegarek (mają sens tylko wtedy, gdy nagranie obejmuje samą tę jazdę)."""
+    policzone przez zegarek (mają sens tylko wtedy, gdy nagranie obejmuje samą tę jazdę). ftp — do TSS i IF; 0 — z zegarka."""
     wm, profile = _parse(watch)
     rm, _ = _parse(ride)
     head = _of(wm, MESG_FILE_ID)
@@ -236,7 +245,7 @@ def merge_watch(watch: bytes, ride: bytes, keep_effect: bool = False) -> WatchMe
     _cut_teleports(records)
 
     # podsumowanie jazdy i okrążenia z pliku jazdy, policzone z połączonych punktów
-    stats = _Stats(ws[0], list(w.values()))
+    stats = _Stats(ws[0], list(w.values()), ftp)
     elapsed = rs[0].get(7) or (t1 - t0) * 1000
     timer = rs[0].get(8) or elapsed
     dist = rs[0].get(9) or records[-1].get(DIST) or 0
@@ -254,7 +263,7 @@ def merge_watch(watch: bytes, ride: bytes, keep_effect: bool = False) -> WatchMe
         laps = [{lap: session[s] for lap, s in LAP_FROM_SESSION.items()}]
     for i, v in enumerate(laps):
         v.update({F_MESSAGE_INDEX: i, 39: VIRTUAL})
-    session.update({6: VIRTUAL, 25: 0, 26: len(laps)})
+    session.update({6: VIRTUAL, 25: 0, 26: len(laps), S_FTP: stats.ftp})
     if not keep_effect:
         session[S_EFFECT] = 0
 
@@ -296,14 +305,16 @@ def _write(wm: list[Msg], rm: list[Msg], records: list[Msg], session: dict, laps
     first = next(i for i, m in enumerate(wm) if m.d.global_num == MESG_RECORD)
     before, after = wm[:first], wm[first:]
     delta = t0 - w0
+    created = next((m.get(FILE_ID_CREATED) for m in _of(rm, MESG_FILE_ID)), None)
     out = _Writer()
 
     def put(m: Msg, at: int) -> None:
         g = m.d.global_num
         if g == MESG_FILE_ID:
-            m = _filled(m, {FILE_ID_CREATED: t0 + 2})           # inna chwila niż w nagraniu — to nie jest jego duplikat
+            m = _filled(m, {FILE_ID_CREATED: created or t0})
         elif g == MESG_SESSION:
-            m = _filled(_extend(m, [(126, UINT32), (127, UINT32), (128, UINT32)]), {**session, F_TIMESTAMP: at})
+            power = [(n, UINT16) for n in (34, 35, 36, S_FTP)] if session[36] else []      # zegarek bez FTP nie ma tych pól
+            m = _filled(_extend(m, [(126, UINT32), (127, UINT32), (128, UINT32)] + power), {**session, F_TIMESTAMP: at})
             m = m if keep_effect else _without(m, S_EFFECT_FIELDS)
         elif g == MESG_LAP:
             for v in laps:
@@ -317,8 +328,17 @@ def _write(wm: list[Msg], rm: list[Msg], records: list[Msg], session: dict, laps
             elif shift is not None:
                 local = at + shift
             m = _filled(m, {F_TIMESTAMP: at, 0: timer, 1: 1, 5: local})
+        elif g == MESG_ZONES and session[S_FTP]:
+            m = _filled(m, {ZONES_FTP: session[S_FTP]})
         elif g == MESG_SPORT:
             m = _filled(m, {1: VIRTUAL})
+        elif g == MESG_FILE_CREATOR:
+            m = _filled(m, {0: None})
+        elif g == MESG_DEVICE_INFO:
+            own = m.get(DEV_INFO_SOURCE) == SOURCE_LOCAL
+            creator = m.get(DEV_INFO_DEVICE_INDEX) == DEVICE_INDEX_CREATOR          # jego model zmienia podpis
+            m = _filled(m, {F_TIMESTAMP: at, **({DEV_INFO_SOFTWARE: None} if own or creator else {}),
+                            **({DEV_INFO_PRODUCT: None} if own and not creator else {})})
         elif g == 162:                                          # powiązanie zegara urządzenia z czasem — kilka pól czasu
             m = m.copy()
             for f in m.d.fields:

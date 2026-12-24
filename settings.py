@@ -21,6 +21,7 @@ NAMES_PATH = APP_DIR / "names.json"
 ZWIFT_NAMES_PATH = APP_DIR / "zwift_names.json"
 ZWIFT_TOKENS = APP_DIR / "zwift_tokens.json"
 STRAVA_TOKENS = APP_DIR / "strava_tokens.json"
+STRAVA_MERGED = APP_DIR / "strava_merged.json"   # scalone treningi czekające na nazwę i opis na Stravie
 MYWHOOSH_TOKENS = APP_DIR / "mywhoosh_tokens.json"
 OTHER_SOURCES = ("mywhoosh",)                    # źródła poza Zwiftem; pola ustawień: <klucz>_on, _since, _dir
 RENAMES_PATH = APP_DIR / "renames.json"
@@ -138,6 +139,11 @@ class Settings:
     output_dir: str = field(default_factory=lambda: str(documents_dir() / APP_NAME))
     product: int = DEFAULT_PRODUCT
     serial: int = DEFAULT_SERIAL
+    # FTP w watach — aplikacja liczy z niego TSS i IF (power_stats.py); 0 — nie liczy
+    ftp_auto: bool = True         # z profilu Zwift / MyWhoosh; False — własne, z pola ftp
+    ftp: int = 0
+    ftp_zwift: int = 0            # ostatnio pobrane z profilu (0 — nie pobrano)
+    ftp_mywhoosh: int = 0
     send_to_garmin: bool = True
     garmin_mode: str = "import"   # "import" albo "upload"
     garmin_email: str = ""
@@ -182,6 +188,13 @@ class Settings:
     def names_backup_path(self) -> Path:
         """Kopia renames.json — dawne nazwy aktywności zmienionych w Garmin Connect."""
         return Path(self.output_dir) / NAMES_BACKUP_SUBDIR / RENAMES_PATH.name
+
+    def ftp_for(self, source: str | None) -> int:
+        """FTP dla jazdy ze źródła „zwift” albo „mywhoosh” (None — inny plik); gdy jej platforma go nie podała — z drugiej."""
+        if not self.ftp_auto:
+            return self.ftp
+        own = self.ftp_mywhoosh if source == "mywhoosh" else self.ftp_zwift
+        return own or self.ftp_zwift or self.ftp_mywhoosh
 
     def backup_search_dirs(self) -> list[Path]:
         """Gdzie szukać kopii aktywności, której nie ma pod ścieżką z dziennika podmian."""

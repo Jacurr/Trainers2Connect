@@ -10,7 +10,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from fit_merge import Msg, _parse, _Writer, fit_file  # noqa: E402
 from fit_signature import FIT_EPOCH, SEMICIRCLE, Definition, FieldDef, FitError, fit_crc, read_summary  # noqa: E402
-from watch_merge import merge_watch  # noqa: E402
+from watch_merge import _without, merge_watch  # noqa: E402
 
 START = 1_790_000_000
 T0 = START - FIT_EPOCH
@@ -92,13 +92,30 @@ def ride(at: int = 0, seconds: int = 600, hr: bool | int = True, laps: int = 1, 
             recs.append(msg(21, (253, U32, a + i), (0, ENUM, 0), (1, ENUM, 4)))
             recs.append(msg(21, (253, U32, a + i + 1), (0, ENUM, 0), (1, ENUM, 0)))
     step = seconds // laps
-    out = [msg(0, (0, ENUM, 4), (1, U16, 260), (2, U16, 1), (3, U32Z, 77), (4, U32, a))] + recs
+    out = [msg(0, (0, ENUM, 4), (1, U16, 260), (2, U16, 1), (3, U32Z, 77), (4, U32, a - 63))] + recs
     out += [msg(19, (253, U32, a + step * (i + 1)), (254, U16, i), (2, U32, a + step * i), (7, U32, step * 1000),
                 (8, U32, step * 1000), (9, U32, step * 800), (21, U16, step / 10), (24, ENUM, 0)) for i in range(laps)]
     if session:
         out.append(msg(18, (253, U32, a + seconds), (2, U32, a), (7, U32, seconds * 1000), (8, U32, seconds * 1000),
                        (9, U32, seconds * 800), (22, U16, seconds / 10), (5, ENUM, 2), (6, ENUM, 58)))
     return pack(out)
+
+
+def with_zones(data: bytes) -> bytes:
+    """To samo nagranie z ustawieniami stref zegarka (FTP 250 W)."""
+    msgs, _ = _parse(data)
+    return pack(msgs[:1] + [msg(7, (1, U8, 188), (3, U16, 250))] + msgs[1:])
+
+
+def with_devices(data: bytes) -> bytes:
+    """To samo nagranie z opisem urządzeń: zegarek, jego wbudowany czujnik i pasek tętna z własnym numerem."""
+    def device(i: int, maker: int, serial: int | None, product: int, software: int, source: int) -> Msg:
+        return msg(23, (253, U32, T0), (0, U8, i), (2, U16, maker), (3, U32Z, serial), (4, U16, product), (5, U16, software),
+                   (25, ENUM, source))
+    msgs, _ = _parse(data)
+    extra = [msg(49, (0, U16, 2808)), device(0, 1, SERIAL, 4376, 2808, 5), device(1, 1, None, 4376, 2808, 5),
+             device(2, 123, 55, 3, 100, 1)]
+    return pack(msgs[:1] + extra + msgs[1:])
 
 
 def of(data: bytes, num: int) -> list[Msg]:
@@ -131,7 +148,7 @@ class MergeWatchTest(unittest.TestCase):
                 self.assertEqual([(m.get(253) - T0, m.get(1)) for m in of(d, 21)], [(0, 0), (600, 4)])
                 self.assertEqual(of(d, 216), [])
                 self.assertEqual(len(of(d, 78)), 601)
-                self.assertNotEqual(of(d, 0)[0].get(4), T0 - 30)      # inny czas utworzenia niż w nagraniu
+                self.assertEqual(of(d, 0)[0].get(4), T0 - 63)      # data z pliku jazdy: po niej Strava poznaje duplikat
 
     def test_training_effect_is_left_to_garmin_unless_asked(self):
         for summary_first in (True, False):
@@ -142,6 +159,25 @@ class MergeWatchTest(unittest.TestCase):
             session, = of(kept, 18)
             self.assertEqual((session.get(24), session.get(137), session.get(168)), (39, 12, 148 * 65536))
             self.assertEqual(len(of(kept, 140)), 1)
+
+    def test_ftp_from_profile_before_the_one_from_watch(self):
+        """Zegarek zapisał 250 W; moc 200 W przez 600 s. TSS i IF w skali FIT (×10, ×1000)."""
+        def values(ftp, **kw):
+            data = merge_watch(with_zones(watch(**kw)), ride(), ftp=ftp).data
+            session, = of(data, 18)
+            return [session.get(n) for n in (34, 35, 36, 45)] + [of(data, 7)[0].get(3)]
+
+        for summary_first in (True, False):
+            self.assertEqual(values(0, summary_first=summary_first), [200, 107, 800, 250, 250])
+            self.assertEqual(values(400, summary_first=summary_first), [200, 42, 500, 400, 400])
+
+    def test_watch_without_ftp(self):
+        msgs, _ = _parse(watch())
+        bare = pack([_without(m, {35, 36, 45}) if m.d.global_num == 18 else m for m in msgs])
+        session, = of(merge_watch(bare, ride()).data, 18)
+        self.assertEqual([session.get(n) for n in (34, 35, 36, 45)], [200, None, None, None])
+        session, = of(merge_watch(bare, ride(), ftp=400).data, 18)
+        self.assertEqual([session.get(n) for n in (34, 35, 36, 45)], [200, 42, 500, 400])
 
     def test_one_recording_serves_two_rides(self):
         w = watch(-20, 1500)

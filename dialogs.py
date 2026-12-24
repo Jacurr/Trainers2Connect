@@ -21,6 +21,7 @@ import devices
 import i18n
 import settings as cfg
 import theme
+from power_stats import FTP_MAX, FTP_MIN, valid_ftp
 from strava_api import SETTINGS_URL as STRAVA_SETTINGS_URL
 from zwift_feed import FEED_MAX_DAYS
 from i18n import tr
@@ -142,12 +143,14 @@ class StravaAppDialog(Dialog):
         frm.pack(fill="both")
         ttk.Label(frm, text=tr("Połącz ze Stravą"), style="Section.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
         steps = (
-            tr("Strava wymaga własnej, darmowej „aplikacji API” (jednorazowo):\n1. Otwórz "
+            tr("Strava wymaga własnej „aplikacji API”, a od czerwca 2026 do jej używania zwykle także płatnej subskrypcji "
+               "Stravy. Bez połączenia ze Stravą reszta programu działa normalnie.\n\nJednorazowo:\n1. Otwórz "
                "strava.com/settings/api (przycisk niżej) i utwórz aplikację: nazwa dowolna, np. "
                "„Trainers2Connect”, kategoria dowolna, Website np. http://localhost, Authorization Callback "
                "Domain: localhost.\n2. Skopiuj tutaj „Client ID” i „Client Secret”.\n3. Kliknij „Połącz” — w "
                "przeglądarce otworzy się strona Stravy; kliknij tam „Autoryzuj”.\n\nAplikacja tylko czyta "
-               "listę Twoich aktywności (nazwy i godziny) — niczego na Stravie nie zmienia. Hasło do Stravy "
+               "listę Twoich aktywności. Zmienić może wyłącznie nazwę i opis scalonego treningu — jeśli włączysz to przy "
+               "scalaniu, Strava poprosi o osobną zgodę. Hasło do Stravy "
                "wpisujesz wyłącznie na stronie Stravy."))
         ttk.Label(frm, text=steps, style="Muted.TLabel", wraplength=int(460 * sc), justify="left").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(4, 10))
@@ -182,6 +185,60 @@ class StravaAppDialog(Dialog):
             self.err.configure(text=tr("Wklej cały Client Secret (40 znaków; na stronie Stravy kliknij „Pokaż”)."))
             return
         self.result = (cid, secret)
+        self.destroy()
+
+
+class MergeDialog(Dialog):
+    """Scalanie treningów: nazwa, usunięcie pojedynczych jazd z Garmin Connect i przeniesienie nazwy i opisów
+    na Stravę. strava_connected, strava_can_write — czy aplikacja jest połączona ze Stravą i ma zgodę na zmiany.
+    result: (nazwa, usuń pojedyncze, przenieś opisy) albo None po anulowaniu."""
+
+    def __init__(self, parent: App, text: str, name: str, send: bool, in_garmin: int, strava_connected: bool = False,
+                 strava_can_write: bool = False) -> None:
+        super().__init__(parent, tr("Scal i przetwórz"))
+        self.result = None
+        self.default_name = name
+        sc = self.sc
+        wrap = int(480 * sc)
+        self.var_remove = tk.BooleanVar(self, value=send and in_garmin > 0)
+        self.var_texts = tk.BooleanVar(self, value=send and strava_connected and strava_can_write)
+        frm = ttk.Frame(self, padding=int(18 * sc))
+        frm.pack(fill="both")
+        ttk.Label(frm, text=text, wraplength=wrap, justify="left").pack(anchor="w")
+        ttk.Label(frm, text=tr("Nazwa scalonego treningu"), style="Muted.TLabel").pack(anchor="w", pady=(int(12 * sc), 2))
+        self.e_name = ttk.Entry(frm, width=52)
+        self.e_name.insert(0, name)
+        self.e_name.select_range(0, "end")
+        self.e_name.pack(anchor="w", fill="x")
+        hint = {"style": "Muted.TLabel", "wraplength": wrap - int(26 * sc), "justify": "left"}
+        if send and in_garmin:
+            ttk.Checkbutton(frm, text=tr("Usuń pojedyncze jazdy z Garmin Connect (jest ich tam: {n})").format(n=in_garmin),
+                            variable=self.var_remove).pack(anchor="w", pady=(int(14 * sc), 0))
+            ttk.Label(frm, text=tr("Dopiero wtedy, gdy scalony trening będzie już w Garmin Connect. Wcześniej aplikacja zapisze ich "
+                                   "kopie. Jeśli zostaną, dystans, TSS i obciążenie policzą się podwójnie."), **hint).pack(
+                anchor="w", padx=(int(26 * sc), 0))
+        if send:
+            ttk.Checkbutton(frm, text=tr("Przenieś na Stravę nazwę i opisy pojedynczych jazd"), variable=self.var_texts,
+                            state="normal" if strava_connected else "disabled").pack(anchor="w", pady=(int(14 * sc), 0))
+            info = tr("Opisy to na przykład nazwy tras ze Zwifta. Pojedyncze jazdy usuń potem na Stravie ręcznie, bo aplikacja nie może "
+                      "tego zrobić.")
+            if not strava_connected:
+                info += tr(" Najpierw połącz aplikację ze Stravą (przycisk u góry okna).")
+            elif not strava_can_write:
+                info += tr(" Za pierwszym razem Strava poprosi w przeglądarce o zgodę na zmianę aktywności.")
+            ttk.Label(frm, text=info, **hint).pack(anchor="w", padx=(int(26 * sc), 0))
+        btns = ttk.Frame(frm)
+        btns.pack(anchor="e", pady=(int(16 * sc), 0))
+        ttk.Button(btns, text=tr("Anuluj"), command=self.destroy).pack(side="right")
+        ttk.Button(btns, text=tr("Scal i wyślij") if send else tr("Scal i zapisz"), style="Accent.TButton",
+                   command=self._ok).pack(side="right", padx=8)
+        self.bind("<Return>", lambda e: self._ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.e_name.focus_set()
+        self.show()
+
+    def _ok(self) -> None:
+        self.result = (self.e_name.get().strip() or self.default_name, self.var_remove.get(), self.var_texts.get())
         self.destroy()
 
 
@@ -322,9 +379,9 @@ class CredentialsDialog(Dialog):
         ttk.Label(frm, text=tr("Zaloguj się do {service}").format(service=service), style="Section.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w")
         ttk.Label(frm, text=tr("Hasło nie jest zapisywane — aplikacja zapamiętuje tylko token logowania.")
-                  + (tr(" Konto Zwift służy tylko do pobrania nazw i plików .fit aktywności.")
+                  + (tr(" Konto Zwift służy tylko do pobrania nazw i plików .fit aktywności oraz Twojego FTP.")
                      if service == "Zwift" else
-                     tr(" Konto {service} służy tylko do pobrania nazw i plików .fit aktywności.").format(service=service)
+                     tr(" Konto {service} służy tylko do pobrania nazw i plików .fit aktywności oraz Twojego FTP.").format(service=service)
                      if service == "MyWhoosh" else ""),
                   style="Muted.TLabel", wraplength=int(360 * self.sc)).grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(2, 12))
@@ -493,11 +550,33 @@ class SettingsDialog(Dialog):
         section(tr("Sposób wysyłki do Garmin Connect"), 7)
         self.var_mode = tk.StringVar(value=s.garmin_mode)
         ttk.Radiobutton(frm, value="import", variable=self.var_mode,
-                        text=tr("Import — Garmin nie wyśle aktywności dalej do Stravy (zalecane)")).grid(
+                        text=tr("Import (zalecane)")).grid(
             row=8, column=0, columnspan=3, sticky="w")
         ttk.Radiobutton(frm, value="upload", variable=self.var_mode,
-                        text=tr("Zwykły upload — jak przez stronę; może trafić do Stravy jako duplikat")).grid(
+                        text=tr("Zwykły upload — jak przez stronę Garmin Connect")).grid(
             row=9, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        power = ttk.Frame(frm)
+        power.grid(row=10, column=0, columnspan=3, sticky="we", pady=(gap, 0))
+        ttk.Separator(power, orient="horizontal").pack(fill="x", pady=(0, gap))
+        ttk.Label(power, text=tr("Moc progowa (FTP)"), style="Section.TLabel").pack(anchor="w", pady=(0, 4))
+        self.var_ftp_auto = tk.BooleanVar(value=s.ftp_auto)
+        known = [f"{name} {ftp} W" for name, ftp in (("Zwift", s.ftp_zwift), ("MyWhoosh", s.ftp_mywhoosh)) if ftp]
+        ttk.Radiobutton(power, value=True, variable=self.var_ftp_auto, command=self._on_ftp,
+                        text=tr("Z profilu Zwift / MyWhoosh ({values})").format(
+                            values=", ".join(known) or tr("jeszcze nie pobrano"))).pack(anchor="w")
+        ftp_row = ttk.Frame(power)
+        ftp_row.pack(anchor="w", pady=(4, 0))
+        ttk.Radiobutton(ftp_row, value=False, variable=self.var_ftp_auto, command=self._on_ftp,
+                        text=tr("Własne:")).pack(side="left")
+        self.var_ftp = tk.StringVar(value=str(s.ftp or ""))
+        self.e_ftp = ttk.Entry(ftp_row, textvariable=self.var_ftp, width=6, justify="center")
+        self.e_ftp.pack(side="left", padx=6)
+        ttk.Label(ftp_row, text=tr("W (puste — bez TSS)")).pack(side="left")
+        self._on_ftp()
+        ttk.Label(power, text=tr("Z FTP aplikacja liczy TSS, IF i moc znormalizowaną i dopisuje je do wysyłanych jazd, "
+                                 "także tych z danymi z zegarka."),
+                  style="Muted.TLabel", wraplength=int(560 * sc)).pack(anchor="w", pady=(4, 0))
 
         section(tr("Praca w tle"), 11)
         self.var_auto = tk.BooleanVar(value=s.auto_send)
@@ -647,6 +726,9 @@ class SettingsDialog(Dialog):
             self.var_prod.set(str(pid))
             self.e_prod.config(state="disabled")
 
+    def _on_ftp(self) -> None:
+        self.e_ftp.configure(state="disabled" if self.var_ftp_auto.get() else "normal")
+
     def _on_source(self) -> None:
         """Pod przełącznikiem widać foldery Zwifta albo folder na pliki z feedu."""
         feed = self.var_source.get() == "feed"
@@ -671,6 +753,14 @@ class SettingsDialog(Dialog):
                 raise ValueError
         except ValueError:
             messagebox.showerror(tr("Ustawienia"), tr("ID produktu: 1–65534, numer seryjny: 1–4294967294."), parent=self)
+            return
+        ftp_text, ftp_auto = self.var_ftp.get().strip(), self.var_ftp_auto.get()
+        ftp = valid_ftp(ftp_text) if ftp_text not in ("", "0") else 0
+        if ftp is None and ftp_auto:              # pole jest wtedy nieczynne — zostaje poprzednia wartość
+            ftp = self.s.ftp
+        if ftp is None:
+            messagebox.showerror(tr("Ustawienia"), tr("FTP: od {min} do {max} W albo puste pole.").format(
+                min=FTP_MIN, max=FTP_MAX), parent=self)
             return
         def path_of(var: tk.StringVar) -> str:
             return var.get().strip().strip('"')
@@ -729,6 +819,7 @@ class SettingsDialog(Dialog):
         self.s.fit_source = "feed" if feed else "folder"
         self.s.output_dir = target.output_dir
         self.s.product, self.s.serial = prod, serial
+        self.s.ftp_auto, self.s.ftp = ftp_auto, ftp
         self.s.garmin_mode = self.var_mode.get()
         if self.var_auto.get() and not self.s.auto_send:
             self.s.auto_since = time.time()       # tylko treningi zapisane od teraz

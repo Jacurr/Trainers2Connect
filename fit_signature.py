@@ -2,7 +2,9 @@
 
 Moduł przepisuje plik na poziomie bajtów: wszystkie wiadomości poza
 file_id (global 0) i device_info (global 23, urządzenie "creator") są
-kopiowane bez zmian. Na końcu przeliczane są rozmiar danych i sumy CRC.
+kopiowane bez zmian; na życzenie uzupełniane są też wskazane pola
+podsumowania jazdy (session, global 18 — zob. power_stats.py).
+Na końcu przeliczane są rozmiar danych i sumy CRC.
 
 Użycie z linii poleceń:
     python fit_signature.py wejscie.fit wyjscie.fit [--product 4267] [--serial 1234567890]
@@ -200,8 +202,10 @@ def is_fit(data: bytes) -> bool:
 def rewrite_signature(data: bytes,
                       product: int = DEFAULT_PRODUCT,
                       serial: int = DEFAULT_SERIAL,
-                      manufacturer: int = MANUFACTURER_GARMIN) -> RewriteResult:
-    """Zwraca nowy plik FIT z podpisem producent/produkt/nr seryjny."""
+                      manufacturer: int = MANUFACTURER_GARMIN,
+                      session: dict[int, int] | None = None) -> RewriteResult:
+    """Zwraca nowy plik FIT z podpisem producent/produkt/nr seryjny. session — wartości do wpisania w podsumowaniu
+    jazdy (numer pola → wartość w skali FIT); pola, których plik nie ma, są dodawane jako uint16."""
     data = _maybe_gunzip(bytes(data))
     if len(data) < 14 or data[8:12] != b".FIT":
         raise FitError(tr("to nie jest plik FIT (brak sygnatury .FIT)"))
@@ -257,6 +261,8 @@ def rewrite_signature(data: bytes,
                 overrides = {DEV_INFO_MANUFACTURER: manufacturer, DEV_INFO_PRODUCT: product,
                              DEV_INFO_SERIAL: serial, DEV_INFO_PRODUCT_NAME: b""}
                 result_counts["device_info"] += 1
+        elif d.global_num == MESG_SESSION:
+            overrides = dict(session)
 
         new = bytearray()
         for f in d.out_fields:
@@ -300,10 +306,12 @@ def rewrite_signature(data: bytes,
                 dev_fields = [(data[p + i * 3], data[p + i * 3 + 1], data[p + i * 3 + 2]) for i in range(nd)]
                 p += nd * 3
             d = Definition(gnum, big, fields, dev_fields, reserved)
-            if gnum in (MESG_FILE_ID, MESG_DEVICE_INFO):
+            if gnum in (MESG_FILE_ID, MESG_DEVICE_INFO) or (gnum == MESG_SESSION and session):
                 if gnum == MESG_FILE_ID:
                     needed = [(FILE_ID_MANUFACTURER, 2, BASE_UINT16), (FILE_ID_PRODUCT, 2, BASE_UINT16),
                               (FILE_ID_SERIAL, 4, BASE_UINT32Z)]
+                elif gnum == MESG_SESSION:
+                    needed = [(n, 2, BASE_UINT16) for n in session]
                 else:
                     needed = [(DEV_INFO_MANUFACTURER, 2, BASE_UINT16), (DEV_INFO_PRODUCT, 2, BASE_UINT16),
                               (DEV_INFO_SERIAL, 4, BASE_UINT32Z)]

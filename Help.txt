@@ -1,4 +1,4 @@
-﻿Trainers2Connect 1.1 — Help
+﻿Trainers2Connect 1.2 — Help
 ===========================
 
 What the app is for
@@ -105,12 +105,14 @@ the same names as on Strava (including Strava’s default names, e.g. “Afterno
     had before — but only if Garmin still shows the name given by the app; a name you changed
     manually later is left alone. Automatic names no longer change undone activities, and in the
     names window they are not selected (you can select them and rename them on purpose).
-Connecting to Strava (one-time): Strava requires your own free API application. Click “Connect
-Strava”, open strava.com/settings/api and create an application (Authorization Callback Domain:
-localhost), paste the “Client ID” and “Client Secret”, click “Connect” and then “Authorize” on the
-Strava page. You enter your Strava password only on Strava’s page; the app keeps a token and only
-reads activities. If the Strava page shows an error instead of the “Authorize” button, check the
-Client ID and Callback Domain.
+Connecting to Strava (one-time): Strava requires your own API application and, since June 2026,
+usually also a paid Strava subscription to use it. Without a Strava connection the rest of the app
+works normally. Click “Connect Strava”, open strava.com/settings/api and create an application
+(Authorization Callback Domain: localhost), paste the “Client ID” and “Client Secret”, click
+“Connect” and then “Authorize” on the Strava page. You enter your Strava password only on Strava’s
+page; the app keeps a token and only reads activities (except the name and description of a merged
+workout, with a separate permission). If the Strava page shows an error instead of the “Authorize”
+button, check the Client ID and Callback Domain.
 
 Automatically for new activities (a separate switch in this window, “Automatically rename new
 workouts in GC” on the main window bar, or Settings → Background): every 30 minutes the app checks
@@ -165,10 +167,10 @@ or MyWhoosh files, signed as the selected Garmin device.
     the current version is deleted once its backup is saved (together with comments, likes and
     photos added to it in Garmin). “Undo replacements…” still restores the watch recording. The
     backup and the ride file must be on disk.
-  • A joined activity is signed as the watch, not as the device from Settings. By default Garmin
-    calculates the training effect and load after the upload; choosing “from the watch” copies them
-    from the recording, provided it covers only that one ride. Calories and sweat loss are
-    estimates: the recording is divided between rides by work and time. Join one ride first and
+  • A joined activity is signed as the device selected in the app, like any other ride. By default
+    Garmin calculates the training effect and load after the upload; choosing “from the watch”
+    copies them from the recording, provided it covers only that one ride. Calories and sweat loss
+    are estimates: the recording is divided between rides by work and time. Join one ride first and
     check the result — different watch models store data slightly differently.
   • If the watch was recording past midnight and only one of the rides is in the selected period,
     the app uploads the other one too — otherwise it would disappear together with the watch
@@ -185,11 +187,11 @@ or MyWhoosh files, signed as the selected Garmin device.
     rides”). “Stop” finishes after the current ride. “Activity backups” opens the backup folder; you
     choose its location in Settings.
   • “Undo replacements…” reverses the selected replacements: the deleted watch activity returns to
-    Garmin Connect from the backup (as an import, so it will not reach Strava a second time) and
-    gets its old name, and only then are the replacement activities deleted. The restored activity
-    is new in Garmin Connect: the watch data comes back in full, but comments, likes, photos, gear
-    and notes added in Garmin do not. The analysis does not select undone rides and they are not
-    uploaded automatically. To replace such a ride again, turn on “Show skipped” and select it.
+    Garmin Connect from the backup and gets its old name, and only then are the replacement
+    activities deleted. The restored activity is new in Garmin Connect: the watch data comes back in
+    full, but comments, likes, photos, gear and notes added in Garmin do not. The analysis does not
+    select undone rides and they are not uploaded automatically. To replace such a ride again, turn
+    on “Show skipped” and select it.
 
 Workouts folder
 ---------------
@@ -235,7 +237,8 @@ Workout list
     app is doing (loading, uploading, errors).
 Columns: name, distance, time, elevation gain, average power, average heart rate, date and status.
 Clicking a header sorts the list by that column, a second click reverses the order (in all windows).
-A green row means the workout has already been sent.
+A green row means the workout has already been sent. When the list is sorted by date, a thicker line
+separates the days.
 
 Uploading
 ---------
@@ -259,11 +262,23 @@ merging, the app asks for a name (by default the name of the longer ride).
   • Distance, moving time, calories and elevation gain are summed; average power, heart rate and
     cadence are weighted by moving time; maximums are the highest from both rides. Laps from each
     ride are kept.
-  • If the rides were in different Zwift worlds, the GPS route is kept only from the longest ride —
-    otherwise the map would draw a line across half the globe. Power, heart rate, cadence and
-    distance from the other rides are kept.
-  • A workout already sent to Garmin must first be deleted there by hand, otherwise it will appear
-    twice (the app warns you before merging).
+  • If the rides were in different Zwift worlds, the GPS route is kept only in rides from the world
+    of the longest one — otherwise the map would draw a line across half the globe. Power, heart
+    rate, cadence and distance from the other rides are kept.
+  • If these workouts are already in Garmin Connect, keep “Delete the individual rides from Garmin
+    Connect” checked — otherwise they count twice. The app deletes them only once the merged workout
+    is in Garmin, and saves copies in the “Kopie aktywności” folder first. Rides with watch data and
+    watch recordings stay.
+  • Garmin Connect passes the merged workout on to Strava if your accounts are linked. The app can’t
+    delete the individual rides that are already on Strava, so do that there by hand.
+  • “Copy the name and the individual rides’ descriptions to Strava” — the app immediately reads the
+    descriptions of the merged rides from Strava (Zwift puts the route name there) and, once the
+    merged workout gets there, adds them with the name. The first time, Strava asks in the browser
+    for permission to change activities. A workout that already has a description is not changed.
+    Photos can’t be copied. Delete the individual rides on Strava only after the message that the
+    descriptions are in.
+  • You can also fill in the descriptions later: merge the same rides again. A workout that is
+    already in Garmin Connect is not sent a second time.
   • The merged file goes to the processed files folder as …_scalone_garmin.fit, and each of the
     original workouts gets the status “merged and sent”.
 
@@ -308,8 +323,19 @@ Settings
     Smart — as in the reference file. You can also change the device right in the main window — the
     “Device:” list on the bar above the workout list (the “Other — custom product ID” item opens
     Settings).
-  • “Upload method”: “Import” (recommended — Garmin won’t forward the activity to Strava) or
-    “Regular upload” (like via the website; it may reach Strava as a duplicate).
+  • “Upload method”: “Import” (recommended) or “Regular upload” (like via the website). If Garmin is
+    connected to Strava, it may forward the ride, but Strava rejects it as a duplicate when it
+    already has the same ride from Zwift.
+  • “Threshold power (FTP)”: Zwift and MyWhoosh don’t save your FTP in the ride file, so without it
+    Garmin Connect has no TSS or IF. The app calculates TSS, IF and normalized power from the ride’s
+    power and adds them to every ride it uploads — also automatically, when merging and when
+    replacing. It reads the FTP from your profile: from Zwift for Zwift rides and from MyWhoosh for
+    MyWhoosh rides (if one account isn’t connected, from the other). It checks it at startup, after
+    “Refresh” and before uploading. You can also enter your own; an empty “Custom” field turns TSS
+    off. The FTP at the time of upload counts, and rides uploaded earlier don’t change. Rides with
+    watch data use the same FTP, because the value in the watch can be outdated or too low (its
+    recordings sometimes have power dropouts). The FTP from the watch is used only when there is no
+    other.
   • “Background”: automatic uploading and how often to check, and separately automatic Strava names
     (every how many minutes and from how many recent days).
   • “Strava names in Garmin Connect”: whether Zwift workouts also get Strava names (“Also rename

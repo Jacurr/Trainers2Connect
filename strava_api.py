@@ -1,13 +1,14 @@
 """Nazwy aktywności ze Stravy przez oficjalne API (OAuth).
 
 Strava nie daje wspólnego klucza dla programów na komputerze, więc każdy zakłada własną
-„aplikację API” (strava.com/settings/api, za darmo) i wpisuje tu jej Client ID i Client Secret.
+„aplikację API” (strava.com/settings/api; od czerwca 2026 zwykle wymaga subskrypcji) i wpisuje tu jej Client ID i Client Secret.
 Logowanie odbywa się w przeglądarce na stronie Stravy; po zgodzie Strava przekierowuje na
 http://127.0.0.1:<port>/ — tam czeka na chwilę lokalny serwer, który odbiera kod.
 Hasło do Stravy nie przechodzi przez aplikację. Zapisywany jest tylko token (strava_tokens.json).
 
-Wymagany zakres: activity:read_all (także aktywności „tylko ja”). Aplikacja niczego na Stravie
-nie zmienia — tylko czyta listę aktywności.
+Wymagany zakres: activity:read_all (także aktywności „tylko ja”) — aplikacja tylko czyta listę aktywności.
+Wyjątek: przeniesienie nazwy i opisów do scalonego treningu (strava_merge.py). Dopiero gdy ktoś z tego korzysta,
+prosimy o zgodę activity:write.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ TOKEN_URL = "https://www.strava.com/oauth/token"
 API = "https://www.strava.com/api/v3"
 SETTINGS_URL = "https://www.strava.com/settings/api"
 SCOPE = "read,activity:read_all"
+WRITE_SCOPE = "activity:write"
 PER_PAGE = 200               # maksimum Stravy
 LOGIN_TIMEOUT_S = 180
 
@@ -81,10 +83,10 @@ class StravaAct:
 
 
 # ------------------------------------------------------------------ logowanie
-def authorize_url(client_id: str, redirect_uri: str, state: str) -> str:
+def authorize_url(client_id: str, redirect_uri: str, state: str, write: bool = False) -> str:
     return AUTHORIZE_URL + "?" + urlencode({
         "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code",
-        "approval_prompt": "auto", "scope": SCOPE, "state": state,
+        "approval_prompt": "auto", "scope": f"{SCOPE},{WRITE_SCOPE}" if write else SCOPE, "state": state,
     })
 
 
@@ -180,6 +182,17 @@ class StravaClient:
         """Zgoda obejmuje prywatne aktywności („tylko ja”); bez niej Strava ich w ogóle nie zwraca."""
         return "activity:read_all" in str(self.tok.get("scope") or "")
 
+    @property
+    def can_write(self) -> bool:
+        """Zgoda obejmuje zmianę aktywności (nazwa i opis scalonego treningu). Przed pierwszym zapytaniem czyta zapisany token."""
+        tok = self.tok
+        if not tok:
+            try:
+                tok = json.loads(self.token_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return False
+        return WRITE_SCOPE in str(tok.get("scope") or "")
+
     def _save(self) -> None:
         self.token_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.token_path.with_suffix(".tmp")
@@ -212,14 +225,16 @@ class StravaClient:
 
     def login_in_browser(self, client_id: str, client_secret: str,
                          open_url: Callable[[str], None] = webbrowser.open,
-                         timeout_s: float = LOGIN_TIMEOUT_S, cancel: threading.Event | None = None) -> None:
-        """Zgoda w przeglądarce → kod → token. Blokuje do zgody albo upływu czasu (wątek w tle)."""
+                         timeout_s: float = LOGIN_TIMEOUT_S, cancel: threading.Event | None = None,
+                         write: bool = False) -> None:
+        """Zgoda w przeglądarce → kod → token. Blokuje do zgody albo upływu czasu (wątek w tle).
+        write — także zgoda na zmianę aktywności."""
         client_id, client_secret = str(client_id).strip(), str(client_secret).strip()
         if not client_id or not client_secret:
             raise StravaBadClient(tr("podaj Client ID i Client Secret swojej aplikacji API Stravy"))
         state = secrets.token_urlsafe(16)
         code, scope, _redirect = wait_for_code(
-            state, lambda redirect: open_url(authorize_url(client_id, redirect, state)), timeout_s, cancel)
+            state, lambda redirect: open_url(authorize_url(client_id, redirect, state, write)), timeout_s, cancel)
         if "activity:read" not in scope:
             raise StravaError(tr("nie zaznaczono zgody na odczyt aktywności — połącz się ponownie i zostaw "
                                  "zaznaczone „Wyświetl dane o swoich aktywnościach”"))
@@ -258,14 +273,17 @@ class StravaClient:
 
     # --------------------------------------------------------------- API
     def _get(self, path: str, params: dict | None = None):
+        return self._call("get", path, params=params)
+
+    def _call(self, method: str, path: str, **kwargs):
         if not self.logged_in:
             if not self.tok:
                 self.login_with_tokens()
             else:
                 self._refresh()
         try:
-            r = self.session.get(API + path, params=params, timeout=30,
-                                 headers={"Authorization": f"Bearer {self.tok['access_token']}"})
+            r = getattr(self.session, method)(API + path, timeout=30, headers={"Authorization": f"Bearer {self.tok['access_token']}"},
+                                              **kwargs)
         except _requests().RequestException as e:
             raise StravaError(tr("brak połączenia ze Stravą ({__name__})").format(__name__=e.__class__.__name__)) from e
         self.last_usage = r.headers.get("X-RateLimit-Usage", "")
@@ -280,6 +298,15 @@ class StravaClient:
             return r.json()
         except ValueError as e:
             raise StravaError(tr("Strava: nieoczekiwana odpowiedź dla {path}").format(path=path)) from e
+
+    def activity(self, aid: str) -> dict:
+        """Szczegóły jednej aktywności (na liście nie ma opisu)."""
+        data = self._get(f"/activities/{aid}")
+        return data if isinstance(data, dict) else {}
+
+    def update(self, aid: str, changes: dict) -> None:
+        """Zmienia nazwę lub opis aktywności (wymaga zgody activity:write)."""
+        self._call("put", f"/activities/{aid}", data=changes)
 
     def activities(self, after: float, before: float, max_pages: int = 50,
                    progress: Callable[[int], None] | None = None) -> list[StravaAct]:

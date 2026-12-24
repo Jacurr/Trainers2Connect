@@ -189,7 +189,8 @@ class GarminUploader:
         return ACTIVITY_URL.format(aid)
 
     def send(self, path: Path, mode: str = "import") -> str:
-        """mode='import' — bez ponownej wysyłki do Stravy; 'upload' — zwykły upload."""
+        """mode='import' — punkt importu aplikacji Garmin; 'upload' — zwykły upload. Przy obu Garmin może przekazać jazdę do
+        Stravy (sprawdzone dla importu 2026-12-24); drugiej takiej samej Strava nie przyjmuje."""
         if self.api is None:
             raise GarminNeedsLogin(tr("Nie zalogowano do Garmin Connect."))
         gc = _lib()

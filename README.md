@@ -1,5 +1,7 @@
 # Trainers2Connect
 
+![Główne okno aplikacji: połączone konta Garmin, Strava, Zwift i MyWhoosh, wybór urządzenia i lista treningów ze statusem wysyłki](docs/ekran-glowny.png)
+
 Aplikacja okienkowa, która:
 
 1. pokazuje treningi (pliki `.fit`) z **folderów Zwifta na komputerze** albo pobrane z kont Zwift i MyWhoosh,
@@ -8,6 +10,14 @@ Aplikacja okienkowa, która:
    Na liście **Urządzenie** w głównym oknie (albo w *Ustawieniach*) można wybrać inny trenażer Tacx, licznik Edge albo zegarek
    (numery modeli z oficjalnego Garmin FIT SDK) lub wpisać własne ID produktu,
 3. **importuje** plik do Garmin Connect, a gdy to się nie uda — zostawia gotowy plik do ręcznego importu.
+
+<p align="center">
+  <a href="docs/kroki.png"><img src="docs/kroki.png" width="24%" alt="Trzy kroki: połącz konta, zaznacz treningi, wyślij"></a>
+  <a href="docs/automat.png"><img src="docs/automat.png" width="24%" alt="Praca w tle: aplikacja sama znajduje nowe treningi i wysyła je do Garmin Connect"></a>
+  <a href="docs/podmiana.png"><img src="docs/podmiana.png" width="24%" alt="Podmiana jazd z zegarka na jazdy ze Zwifta albo MyWhoosh, z kopią zapasową i opcją dołączenia danych z zegarka"></a>
+  <a href="docs/nazwy.png"><img src="docs/nazwy.png" width="24%" alt="Te same nazwy aktywności w Garmin Connect co na Stravie"></a>
+</p>
+<p align="center"><sub>Kliknij obrazek, żeby go powiększyć. Treningi na obrazkach są przykładowe.</sub></p>
 
 ## Instalacja
 
@@ -105,6 +115,9 @@ i zapisuje link — dwuklik na statusie „wysłano” otwiera aktywność w prz
 - średnie są ważone czasem jazdy;
 - okrążenia z każdej jazdy zostają.
 
+Jeśli te jazdy są już w Garmin Connect, aplikacja może je stamtąd usunąć, gdy scalony trening już tam jest (`merge_send.py`).
+Na Stravie może wpisać scalonemu treningowi nazwę i opisy pojedynczych jazd, np. nazwy tras (`strava_merge.py`).
+
 Pliki z nowym podpisem (`*_garmin.fit`) trafiają do podfolderu `Przetworzone pliki` w folderze z Ustawień
 (domyślnie `Dokumenty\Trainers2Connect`). Obok są kopie zapasowe: `Kopie aktywności` (usunięte z Garmin Connect
 przy podmianie) i `Kopie nazw` (dawne nazwy aktywności). Oryginały w folderze
@@ -118,6 +131,17 @@ zegarka** jazda zachowuje trasę i dystans z pliku, a tętno, moc, staminę, odd
 wcześniej można uzupełnić z kopii nagrań, bez cofania podmiany.
 
 Przycisk **Pomoc** (albo F1) otwiera opis wszystkich funkcji.
+
+## TSS, IF i moc znormalizowana
+
+Zwift i MyWhoosh nie zapisują w pliku jazdy FTP, więc Garmin Connect nie pokazuje przy niej TSS ani IF. Aplikacja liczy
+z mocy TSS, IF i moc znormalizowaną i dopisuje je do każdej wysyłanej jazdy (`power_stats.py`) — także automatycznie,
+przy scalaniu i podmianie.
+
+FTP pobiera z profilu platformy, z której jest jazda (gdy nie jest połączona — z drugiej): po uruchomieniu, po
+**Odśwież** i przed wysyłką. W **Ustawieniach → Moc progowa (FTP)** można wpisać własne; puste pole **Własne** wyłącza TSS.
+To samo FTP dostają jazdy z danymi z zegarka, bo wartość w zegarku bywa nieaktualna albo zaniżona (zaniki mocy w
+nagraniach); z zegarka jest brana tylko wtedy, gdy innej nie ma. Plik Zwifta lub MyWhoosh, który ma już własny TSS, zostaje bez zmian.
 
 ## Automatyczne wysyłanie w tle
 
@@ -138,10 +162,11 @@ Przełącznik **Automatycznie przetwarzaj nowe treningi do GC** po prawej stroni
 
 ## Tryby wysyłki do Garmina
 
-- **Import (domyślny)** — endpoint importu Garmin Connect Mobile; Garmin nie przesyła takiej
-  aktywności dalej do Stravy.
-- **Zwykły upload** — jak import przez stronę www. Jeśli masz połączenie Garmin → Strava,
-  a Zwift też wysyła do Stravy, trening może pojawić się tam dwa razy.
+- **Import (domyślny)** — endpoint importu Garmin Connect Mobile.
+- **Zwykły upload** — jak import przez stronę www.
+
+Jeśli masz połączenie Garmin → Strava, Garmin może przekazać jazdę dalej, także w trybie importu. Gdy Strava ma już
+tę samą jazdę ze Zwifta, odrzuca ją jako duplikat. Dlatego jazda z danymi z zegarka zachowuje datę utworzenia pliku jazdy.
 
 ## Ważne ograniczenia
 
@@ -156,7 +181,7 @@ Przełącznik **Automatycznie przetwarzaj nowe treningi do GC** po prawej stroni
 
 | Plik | Zawartość |
 |---|---|
-| `%USERPROFILE%\.trainers2connect\config.json` | ustawienia (folder, podpis, tryb) |
+| `%USERPROFILE%\.trainers2connect\config.json` | ustawienia (folder, podpis, tryb, FTP) |
 | `%USERPROFILE%\.trainers2connect\history.json` | historia wysłanych treningów |
 | `%USERPROFILE%\.trainers2connect\summary_cache.json` | podsumowania plików (szybsze wczytywanie listy) |
 | `%USERPROFILE%\.trainers2connect\names.json` | nazwy aktywności zmienione ręcznie |

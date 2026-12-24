@@ -18,6 +18,7 @@ from i18n import tr
 
 LOGIN_URL = "https://services.mywhoosh.com/http-service/api/login"
 API = "https://service14.mywhoosh.com/v2/rider/profile"
+PROFILE_URL = "https://event.mywhoosh.com/api/auth/get-default-data-for-rider-profile"
 
 
 def token_expiry(token: str) -> float | None:
@@ -125,7 +126,8 @@ class MyWhooshClient(FeedClient):
     def _post(self, path: str, body: dict):
         if not self.tok.get("token"):
             raise FeedNeedsLogin(tr("nie zalogowano do {service}").format(service=self.service))
-        r = self._send("POST", f"{API}/{path}", json=body, headers={"Authorization": f"Bearer {self.tok['token']}"})
+        url = path if path.startswith("https://") else f"{API}/{path}"
+        r = self._send("POST", url, json=body, headers={"Authorization": f"Bearer {self.tok['token']}"})
         if r.status_code == 401:
             raise self._expired()
         if not r.ok:
@@ -160,6 +162,14 @@ class MyWhooshClient(FeedClient):
             if not new or min(a.start for a in new) < oldest or page >= (total_pages(data) or max_pages):
                 break
         return sorted(out.values(), key=lambda a: a.start, reverse=True)
+
+    def ftp(self):
+        """FTP z profilu, tak jak podał je MyWhoosh (sprawdza je power_stats.valid_ftp)."""
+        data = self._post(PROFILE_URL, {})
+        try:
+            return data["data"]["user"]["userData"]["data"]["PlayerData"]["PlayerPersonalStruct"]["PlayerFtp"]
+        except (KeyError, TypeError) as e:
+            raise self._changed() from e
 
     def download_fit(self, act: FeedActivity) -> bytes:
         if not act.fit_url:

@@ -26,14 +26,15 @@ PALETTES = {
         SURFACE="#202020",      # tło logu
         ROW_ALT="#252525",      # tło co drugiego wiersza listy
         BORDER="#8a8a8a", SELECT="#3a3a3a",
+        DAY_LINE="#6b6b6b",     # kreska między dniami na liście
         SWITCH_OFF="#2b2b2b", KNOB_OFF="#d6d6d6", ON_MARK="#101010", TRACK="#3a3a3a"),
     "light": dict(
         TEXT="#1b1b1b", MUTED="#5f5f5f", ACCENT="#005fb8", GREEN="#0f7b0f", RED="#c42b1c",
-        SURFACE="#f3f3f3", ROW_ALT="#f3f3f3", BORDER="#8a8a8a", SELECT="#cce4f7",
+        SURFACE="#f3f3f3", ROW_ALT="#f3f3f3", BORDER="#8a8a8a", SELECT="#cce4f7", DAY_LINE="#a3a3a3",
         SWITCH_OFF="#f6f6f6", KNOB_OFF="#5d5d5d", ON_MARK="#ffffff", TRACK="#d9d9d9"),
 }
 DARK = True
-TEXT = MUTED = ACCENT = GREEN = RED = SURFACE = ROW_ALT = BORDER = SELECT = ""
+TEXT = MUTED = ACCENT = GREEN = RED = SURFACE = ROW_ALT = BORDER = SELECT = DAY_LINE = ""
 SWITCH_OFF = KNOB_OFF = ON_MARK = TRACK = ""
 
 

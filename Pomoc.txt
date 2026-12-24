@@ -1,4 +1,4 @@
-﻿Trainers2Connect 1.1 — Pomoc
+﻿Trainers2Connect 1.2 — Pomoc
 ============================
 
 Do czego służy aplikacja
@@ -103,11 +103,13 @@ dostają takie same nazwy jak na Stravie (także domyślne nazwy Stravy, np. „
     aplikację; nazwy zmienionej później ręcznie aplikacja nie rusza. Cofniętych aktywności
     automatyczne nazwy już nie zmieniają, a w oknie nazw są niezaznaczone (możesz je zaznaczyć i
     zmienić świadomie).
-Połączenie ze Stravą (jednorazowo): Strava wymaga własnej, darmowej aplikacji API. Kliknij „Połącz
-ze Stravą”, otwórz strava.com/settings/api i utwórz aplikację (Authorization Callback Domain:
-localhost), wklej „Client ID” i „Client Secret”, kliknij „Połącz” i na stronie Stravy „Autoryzuj”.
-Hasło do Stravy wpisujesz tylko na stronie Stravy; aplikacja zapamiętuje token i tylko czyta
-aktywności. Jeśli strona Stravy pokazuje błąd zamiast przycisku „Autoryzuj”, sprawdź Client ID i
+Połączenie ze Stravą (jednorazowo): Strava wymaga własnej aplikacji API, a od czerwca 2026 do jej
+używania zwykle także płatnej subskrypcji Stravy. Bez połączenia ze Stravą reszta programu działa
+normalnie. Kliknij „Połącz ze Stravą”, otwórz strava.com/settings/api i utwórz aplikację
+(Authorization Callback Domain: localhost), wklej „Client ID” i „Client Secret”, kliknij „Połącz” i
+na stronie Stravy „Autoryzuj”. Hasło do Stravy wpisujesz tylko na stronie Stravy; aplikacja
+zapamiętuje token i tylko czyta aktywności (wyjątek: nazwa i opis scalonego treningu, za osobną
+zgodą). Jeśli strona Stravy pokazuje błąd zamiast przycisku „Autoryzuj”, sprawdź Client ID i
 Callback Domain.
 
 Automatycznie dla nowych aktywności (osobny przełącznik w tym oknie, „Automatycznie zmieniaj nazwy
@@ -162,11 +164,11 @@ MyWhoosh z podpisem wybranego urządzenia Garmin.
     jest usuwana po zapisaniu kopii (razem z komentarzami, polubieniami i zdjęciami dodanymi do niej
     w Garminie). „Cofnij podmiany…” nadal przywraca nagranie z zegarka. Potrzebna jest kopia i plik
     jazdy na dysku.
-  • Połączona aktywność ma podpis zegarka, a nie urządzenia z Ustawień. Efekt treningowy i
-    obciążenie domyślnie liczy Garmin po wysłaniu; wybór „z zegarka” przenosi je z nagrania, o ile
-    obejmuje ono tylko tę jedną jazdę. Kalorie i utrata wody są szacowane: nagranie dzieli się
-    między jazdy według pracy i czasu. Na początek połącz jedną jazdę i sprawdź wynik — zegarki
-    różnych modeli zapisują dane trochę inaczej.
+  • Połączona aktywność ma podpis urządzenia wybranego w aplikacji, tak jak każda inna jazda. Efekt
+    treningowy i obciążenie domyślnie liczy Garmin po wysłaniu; wybór „z zegarka” przenosi je z
+    nagrania, o ile obejmuje ono tylko tę jedną jazdę. Kalorie i utrata wody są szacowane: nagranie
+    dzieli się między jazdy według pracy i czasu. Na początek połącz jedną jazdę i sprawdź wynik —
+    zegarki różnych modeli zapisują dane trochę inaczej.
   • Jeśli zegarek nagrywał przez północ, a tylko jedna z jazd jest w wybranym okresie, aplikacja
     wysyła też tę drugą — inaczej zniknęłaby razem z nagraniem zegarka.
   • Każdy krok zapisuje się w dzienniku (journal.json). Po przerwie (błąd, limit zapytań Garmina,
@@ -180,11 +182,11 @@ MyWhoosh z podpisem wybranego urządzenia Garmin.
   • Między jazdami jest przerwa (domyślnie 8 s, do zmiany w oknie). „Zatrzymaj” kończy po bieżącej
     jeździe. „Kopie aktywności” otwiera folder kopii; jego miejsce wybiera się w Ustawieniach.
   • „Cofnij podmiany…” odwraca wybrane podmiany: usunięta aktywność z zegarka wraca z kopii do
-    Garmin Connect (jako import, więc nie trafi drugi raz do Stravy) i dostaje dawną nazwę, a
-    dopiero potem podmienione aktywności są usuwane. Przywrócona aktywność jest w Garmin Connect
-    nowa: dane z zegarka wracają w całości, ale komentarze, polubienia, zdjęcia, sprzęt i notatki
-    dodane w Garminie — nie. Cofniętych jazd analiza sama nie zaznacza, a automat ich nie wysyła.
-    Żeby podmienić taką jazdę jeszcze raz, włącz „Pokaż pominięte” i ją zaznacz.
+    Garmin Connect i dostaje dawną nazwę, a dopiero potem podmienione aktywności są usuwane.
+    Przywrócona aktywność jest w Garmin Connect nowa: dane z zegarka wracają w całości, ale
+    komentarze, polubienia, zdjęcia, sprzęt i notatki dodane w Garminie — nie. Cofniętych jazd
+    analiza sama nie zaznacza, a automat ich nie wysyła. Żeby podmienić taką jazdę jeszcze raz,
+    włącz „Pokaż pominięte” i ją zaznacz.
 
 Folder z treningami
 -------------------
@@ -229,7 +231,8 @@ Lista treningów
     (wczytywanie, wysyłka, błędy).
 Kolumny: nazwa, dystans, czas, przewyższenie, średnia moc, średnie tętno, data i status. Kliknięcie
 nagłówka sortuje listę po tej kolumnie, drugie odwraca kolejność (tak samo we wszystkich oknach).
-Zielony wiersz oznacza trening już wysłany.
+Zielony wiersz oznacza trening już wysłany. Gdy lista jest ułożona według daty, grubsza kreska
+oddziela kolejne dni.
 
 Wysyłanie
 ---------
@@ -252,11 +255,22 @@ scaleniem aplikacja pyta o nazwę (domyślnie nazwa dłuższej jazdy).
     (jak stop/start na liczniku). Czas jazdy nie obejmuje przerwy, czas całkowity — obejmuje.
   • Dystans, czas jazdy, kalorie i przewyższenie się sumują; średnia moc, tętno i kadencja są ważone
     czasem jazdy; maksima są najwyższe z obu jazd. Okrążenia z każdej jazdy zostają.
-  • Jeśli jazdy były w różnych światach Zwifta, trasa GPS zostaje tylko z najdłuższej jazdy —
-    inaczej mapa rysowałaby linię przez pół globu. Moc, tętno, kadencja i dystans pozostałych jazd
-    zostają.
-  • Trening już wysłany do Garmina trzeba tam najpierw usunąć ręcznie, inaczej będzie podwójnie
-    (aplikacja ostrzega przed scaleniem).
+  • Jeśli jazdy były w różnych światach Zwifta, trasa GPS zostaje tylko w jazdach z tego świata, w
+    którym była najdłuższa — inaczej mapa rysowałaby linię przez pół globu. Moc, tętno, kadencja i
+    dystans pozostałych jazd zostają.
+  • Jeśli te treningi są już w Garmin Connect, zostaw zaznaczone „Usuń pojedyncze jazdy z Garmin
+    Connect” — inaczej policzą się podwójnie. Aplikacja usuwa je dopiero wtedy, gdy scalony trening
+    jest już w Garminie, a wcześniej zapisuje kopie w folderze „Kopie aktywności”. Jazdy z danymi z
+    zegarka i nagrania z zegarka zostają.
+  • Garmin Connect przekaże scalony trening na Stravę, jeśli masz połączone konta. Pojedynczych
+    jazd, które już są na Stravie, aplikacja nie może usunąć, więc zrób to tam ręcznie.
+  • „Przenieś na Stravę nazwę i opisy pojedynczych jazd” — aplikacja od razu odczytuje ze Stravy
+    opisy scalanych jazd (Zwift wpisuje w nich nazwę trasy), a gdy scalony trening tam dotrze,
+    wpisuje je razem z nazwą. Za pierwszym razem Strava poprosi w przeglądarce o zgodę na zmianę
+    aktywności. Treningu, który ma już opis, aplikacja nie zmienia. Zdjęć nie da się przenieść.
+    Pojedyncze jazdy usuń na Stravie dopiero po komunikacie, że opisy są już wpisane.
+  • Opisy możesz uzupełnić też później: scal te same jazdy jeszcze raz. Trening, który jest już w
+    Garmin Connect, nie wyśle się drugi raz.
   • Scalony plik trafia do folderu przetworzonych plików jako …_scalone_garmin.fit, a każdy z
     oryginalnych treningów dostaje status „scalono i wysłano”.
 
@@ -298,8 +312,18 @@ Ustawienia
     własne ID produktu, oraz numer seryjny. Domyślnie Tacx NEO 2T Smart — jak w pliku wzorcowym.
     Urządzenie można też zmienić od razu w głównym oknie — lista „Urządzenie” na pasku nad listą
     treningów (pozycja „Inne — własne ID produktu” otwiera Ustawienia).
-  • Sposób wysyłki: „Import” (zalecany — Garmin nie przekaże aktywności dalej do Stravy) albo
-    „Zwykły upload” (jak przez stronę; może trafić do Stravy jako duplikat).
+  • Sposób wysyłki: „Import” (zalecany) albo „Zwykły upload” (jak przez stronę). Jeśli masz
+    połączenie Garmin → Strava, Garmin może przekazać jazdę dalej, ale Strava odrzuca ją jako
+    duplikat, gdy ma już tę samą jazdę ze Zwifta.
+  • Moc progowa (FTP): Zwift i MyWhoosh nie zapisują FTP w pliku jazdy, więc bez niego w Garmin
+    Connect brakuje TSS i IF. Aplikacja liczy z mocy TSS, IF i moc znormalizowaną i dopisuje je do
+    każdej wysyłanej jazdy — także automatycznie, przy scalaniu i podmianie. FTP pobiera z Twojego
+    profilu: dla jazd ze Zwifta ze Zwifta, dla jazd z MyWhoosh z MyWhoosh (gdy jedno konto nie jest
+    połączone — z drugiego). Sprawdza je po uruchomieniu, po „Odśwież” i przed wysyłką. Możesz też
+    wpisać własne; puste pole „Własne” wyłącza TSS. Liczy się FTP z chwili wysyłki, a jazdy wysłane
+    wcześniej się nie zmieniają. To samo FTP dostają jazdy z danymi z zegarka, bo wartość w zegarku
+    bywa nieaktualna albo zaniżona (w jego nagraniach zdarzają się zaniki mocy). FTP z zegarka jest
+    używane tylko wtedy, gdy innego nie ma.
   • Praca w tle: automatyczne wysyłanie i częstotliwość sprawdzania oraz osobno automatyczne nazwy
     ze Stravy (co ile minut i z ilu ostatnich dni).
   • Nazwy ze Stravy w Garmin Connect: czy treningi Zwift też dostają nazwy ze Stravy (domyślnie

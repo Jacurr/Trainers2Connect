@@ -2,31 +2,25 @@
 
 Trainers2Connect (dawniej Zwift2Garmin) wysyła treningi ze Zwifta i MyWhoosh do Garmin Connect jako nagrane wybranym urządzeniem Garmin, dzięki czemu zaliczają się wyzwania i odznaki. Moc, tętno, kadencja, prędkość i trasa pozostają bez zmian, a zawartość oryginalnych plików nie jest zmieniana.
 
-### Nowości w 1.1
+### Nowości w 1.2
 
-#### Poprawki
+- **TSS, IF i moc znormalizowana** w wysyłanych jazdach. Zwift i MyWhoosh nie zapisują w pliku jazdy FTP, więc tych wartości w nim brakowało. Aplikacja liczy je z mocy i dopisuje do podsumowania jazdy, także przy wysyłce automatycznej, scalaniu i podmianie. Reszta danych się nie zmienia.
+- **FTP z Twojego profilu.** Aplikacja pobiera je sama z połączonego konta Zwift albo MyWhoosh, dla każdej jazdy z platformy, z której pochodzi. W *Ustawieniach → Moc progowa (FTP)* możesz wpisać własne albo wyłączyć TSS.
+- **Dokładniejszy TSS w jazdach z danymi z zegarka.** Liczy się z tego samego FTP. W wersji 1.1 było to FTP z zegarka, które bywa nieaktualne albo zaniżone; teraz jest używane tylko wtedy, gdy innego nie ma.
+- **Wybrane urządzenie także w jazdach z danymi z zegarka.** Mają podpis urządzenia z listy, tak jak wszystkie inne jazdy. W wersji 1.1 miały podpis zegarka.
+- **Koniec z podwójnymi jazdami na Stravie.** Jazda z danymi z zegarka, przekazana przez Garmin Connect, pojawiała się tam obok tej ze Zwifta. Teraz Strava rozpoznaje ją jako duplikat i pomija.
+- **Scalanie jazd, które są już w Garmin Connect.** Garmin odrzucał taki scalony trening jako duplikat, a aplikacja pokazywała „scalono i wysłano”. Teraz trening tam trafia, a pojedyncze jazdy aplikacja może usunąć, po zapisaniu ich kopii. Scalony trening przyjmuje też Strava.
+- **Nazwy tras w scalonym treningu na Stravie.** Aplikacja może przenieść tam nazwę i opisy pojedynczych jazd, w których Zwift wpisuje trasę. Strava prosi wtedy o osobną zgodę na zmianę aktywności.
+- **Kreska między dniami** na liście treningów, żeby od razu było widać, które są z tego samego dnia.
 
-- **Bezpieczniejsza podmiana.** Zanim aplikacja usunie starą aktywność, sprawdza, czy nowa nadal jest w Garmin Connect. W wersji 1.0 jazda mogła stamtąd zniknąć, jeśli podmiana została przerwana po wysłaniu nowej aktywności, a potem ta nowa została usunięta ręcznie. Kopia na dysku zostawała.
-- Jazdę, której podmianę cofnięto, można podmienić jeszcze raz.
-- Zamknięcie okna zawsze chowa aplikację do zasobnika obok zegara, także przy wyłączonej pracy w tle. Kończy ją prawy klik na ikonie → *Zakończ*.
-
-#### Dla tych, którzy nagrywają jazdy także zegarkiem
-
-- **Dołącz dane z zegarka** (okno *Podmiana aktywności w Garmin Connect*, domyślnie wyłączone): jazda nagrana równolegle zegarkiem Garmin trafia do Garmin Connect jako jedna aktywność z trasą i dystansem z pliku jazdy oraz tętnem, mocą, staminą, oddechem i HRV z zegarka.
-- **To dodatek, a nie konieczność.** Do obciążenia treningowego wystarczy zwykłe wysłanie pliku z tętnem. Minuty intensywne dolicza jednak zegarek, a nie plik jazdy: najpewniej z nagranej aktywności, a bez niej z pomiaru tętna na nadgarstku, który przy jeździe na trenażerze bywa zaniżony.
-- Jedno nagranie z zegarka może objąć kilka jazd, np. rozgrzewkę i wyścig. Każda pozostaje osobną aktywnością z własnymi danymi.
-- Krótkie zaniki mocy w nagraniu i brakujące sekundy uzupełnia plik jazdy, a różnicę zegarów aplikacja wyrównuje sama.
-- Efekt treningowy i obciążenie liczy Garmin. Można też przenieść je z zegarka.
-- Jazdy podmienione wcześniej można uzupełnić danymi z zegarka z kopii na dysku, bez cofania podmiany.
-
-Sprawdzono w Garmin Connect z zegarkiem fēnix 7X Pro i jazdami ze Zwifta: obciążenie i minuty intensywne policzyły się raz. Przy innym zegarku albo jazdach z MyWhoosh zacznij od jednej jazdy.
+Liczy się FTP z chwili wysyłki. Jazdy wysłane wcześniej się nie zmieniają.
 
 ### Pobieranie
 
 | Plik | Dla kogo |
 | --- | --- |
-| **Trainers2Connect-Setup-1.1.exe** | instalator (zalecany), nie wymaga uprawnień administratora |
-| **Trainers2Connect-1.1-portable.zip** | wersja bez instalacji: rozpakuj cały folder i uruchom `Trainers2Connect.exe` |
+| **Trainers2Connect-Setup-1.2.exe** | instalator (zalecany), nie wymaga uprawnień administratora |
+| **Trainers2Connect-1.2-portable.zip** | wersja bez instalacji: rozpakuj cały folder i uruchom `Trainers2Connect.exe` |
 | SHA256SUMS.txt | sumy kontrolne obu plików |
 
 Wymagany jest Windows 10 lub 11 (64-bit).
@@ -38,6 +32,7 @@ Wymagany jest Windows 10 lub 11 (64-bit).
 - **Wysyłka do Garmin Connect** z plików zapisanych przez Zwifta na dysku albo pobranych z konta Zwift, także gdy jeździsz na telefonie lub Apple TV.
 - **MyWhoosh**: po zalogowaniu nowe treningi pobierają się z konta same.
 - **Wybór urządzenia**: trenażery Tacx, liczniki Edge, zegarki albo własne ID produktu.
+- **TSS, IF i moc znormalizowana** liczone z FTP z Twojego profilu Zwift lub MyWhoosh.
 - **Praca w tle**: nowe treningi wysyłają się same, z powiadomieniem Windows.
 - **Scalanie** treningów z jednego dnia, np. rozgrzewki i wyścigu, w jedną aktywność.
 - **Nazwy ze Stravy** w Garmin Connect, dla nowych aktywności lub całej historii, z możliwością cofnięcia.
@@ -50,7 +45,7 @@ Wymagany jest Windows 10 lub 11 (64-bit).
 - **Wyłącz bezpośrednie połączenie Zwift → Garmin Connect** (i innych platform, jeśli je masz), inaczej każdy trening pojawi się dwa razy.
 - **Lista pokazuje na początku ostatnie 30 dni.** Starsze treningi zobaczysz po zmianie okresu nad listą i kliknięciu *Odśwież*.
 - **Podmianę zacznij od jednej jazdy** i sprawdź wynik. Usunięta aktywność wraca z kopii jako nowa, bez komentarzy, polubień, zdjęć, sprzętu i notatek.
-- **Nazwy ze Stravy** wymagają własnej, darmowej aplikacji API Stravy. Instrukcja jest w Pomocy (F1).
+- **Nazwy ze Stravy i przenoszenie opisów** wymagają własnej aplikacji API Stravy, a od czerwca 2026 do jej używania zwykle także płatnej subskrypcji Stravy. Instrukcja jest w Pomocy (F1). Reszta programu działa bez Stravy.
 
 ### Twoje dane
 
@@ -70,31 +65,25 @@ To niezależny projekt, niezwiązany z firmami Garmin, Zwift, MyWhoosh ani Strav
 
 Trainers2Connect (formerly Zwift2Garmin) uploads your Zwift and MyWhoosh workouts to Garmin Connect as if recorded by the Garmin device you choose, so challenges and badges count. Power, heart rate, cadence, speed and route stay unchanged, and the contents of the original files are not changed.
 
-### New in 1.1
+### New in 1.2
 
-#### Fixes
+- **TSS, IF and normalized power** in uploaded rides. Zwift and MyWhoosh don’t save your FTP in the ride file, so these values were missing from it. The app calculates them from power and adds them to the ride summary, also in automatic uploads, merging and replacement. The rest of the data stays unchanged.
+- **FTP from your profile.** The app reads it from your connected Zwift or MyWhoosh account, for each ride from the platform it comes from. In *Settings → Threshold power (FTP)* you can enter your own or turn TSS off.
+- **More accurate TSS in rides with watch data.** It uses the same FTP. Version 1.1 used the FTP from the watch, which can be outdated or too low; now it is used only when there is no other.
+- **The selected device also in rides with watch data.** They are signed as the device from the list, like all other rides. In version 1.1 they were signed as the watch.
+- **No more double rides on Strava.** A ride with watch data, forwarded by Garmin Connect, used to appear there next to the one from Zwift. Now Strava recognizes it as a duplicate and skips it.
+- **Merging rides that are already in Garmin Connect.** Garmin used to reject such a merged workout as a duplicate while the app showed “merged and sent”. Now the workout gets there, and the app can delete the individual rides after saving copies of them. Strava accepts the merged workout too.
+- **Route names in the merged workout on Strava.** The app can copy the name and the individual rides’ descriptions there, where Zwift puts the route. Strava then asks for a separate permission to change activities.
+- **A line between days** in the workout list, so you can see at once which ones are from the same day.
 
-- **Safer replacement.** Before deleting the old activity, the app checks that the new one is still in Garmin Connect. In 1.0 a ride could disappear from there if the replacement was interrupted after the new activity was uploaded and that new activity was then deleted by hand. The backup on disk was kept.
-- A ride whose replacement was undone can be replaced again.
-- Closing the window always hides the app to the system tray, even with background mode off. To quit, right-click the icon → *Quit*.
-
-#### If you also record rides with a watch
-
-- **Add watch data** (the *Replace activities in Garmin Connect* window, off by default): a ride you also recorded with a Garmin watch goes to Garmin Connect as one activity, with route and distance from the ride file and heart rate, power, stamina, respiration and HRV from the watch.
-- **It is an extra, not a must.** For training load, simply uploading a file with heart rate is enough. Intensity minutes, however, come from the watch, not from the ride file: most reliably from a recorded activity, otherwise from the wrist heart rate, which can read too low on an indoor trainer.
-- One watch recording can cover several rides, e.g. a warm-up and a race. Each stays a separate activity with its own data.
-- Short power dropouts and missing seconds in the recording are filled in from the ride file, and clock differences are corrected automatically.
-- Garmin calculates the training effect and load. You can also copy them from the watch.
-- Rides replaced earlier can get watch data from the backups on disk, without undoing the replacement.
-
-Checked in Garmin Connect with a fēnix 7X Pro and Zwift rides: training load and intensity minutes were counted once. With another watch or MyWhoosh rides, start with a single ride.
+The FTP at the time of upload counts. Rides uploaded earlier don’t change.
 
 ### Downloads
 
 | File | Who it is for |
 | --- | --- |
-| **Trainers2Connect-Setup-1.1.exe** | installer (recommended), no administrator rights needed |
-| **Trainers2Connect-1.1-portable.zip** | no installation: extract the whole folder and run `Trainers2Connect.exe` |
+| **Trainers2Connect-Setup-1.2.exe** | installer (recommended), no administrator rights needed |
+| **Trainers2Connect-1.2-portable.zip** | no installation: extract the whole folder and run `Trainers2Connect.exe` |
 | SHA256SUMS.txt | checksums of both files |
 
 Requires Windows 10 or 11 (64-bit).
@@ -106,6 +95,7 @@ Requires Windows 10 or 11 (64-bit).
 - **Upload to Garmin Connect** from files Zwift saved on disk or downloaded from your Zwift account, including rides done on a phone or Apple TV.
 - **MyWhoosh**: once you log in, new workouts download from your account by themselves.
 - **Choice of device**: Tacx trainers, Edge bike computers, watches or a custom product ID.
+- **TSS, IF and normalized power** calculated with the FTP from your Zwift or MyWhoosh profile.
 - **Background mode**: new workouts upload by themselves, with a Windows notification.
 - **Merging** workouts from one day, e.g. a warm-up and a race, into a single activity.
 - **Strava names** in Garmin Connect, for new activities or your whole history, with undo.
@@ -118,7 +108,7 @@ Requires Windows 10 or 11 (64-bit).
 - **Turn off the direct Zwift → Garmin Connect connection** (and those of other platforms, if you use them), otherwise every workout will appear twice.
 - **The list starts with the last 30 days.** To see older workouts, change the period above the list and click *Refresh*.
 - **Replace a single ride first** and check the result. A deleted activity comes back from the backup as a new one, without comments, likes, photos, gear and notes.
-- **Strava names** need your own free Strava API application. Help (F1) explains how to create it.
+- **Strava names and copying descriptions** need your own Strava API application and, since June 2026, usually also a paid Strava subscription to use it. Help (F1) explains how to set it up. The rest of the app works without Strava.
 
 ### Your data
 

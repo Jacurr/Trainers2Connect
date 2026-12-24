@@ -32,6 +32,7 @@ from fit_signature import DEFAULT_SERIAL, FitError, is_fit, read_summary, rewrit
 from garmin_upload import ActivityNotFound, DuplicateActivity, GarminError, activity_id_from
 from library import Entry
 from i18n import tr
+from power_stats import sign_ride
 from watch_merge import merge_watch
 
 MIN_OVERLAP_SHARE = 0.5      # część krótszej z dwóch jazd, która musi się pokrywać
@@ -51,7 +52,7 @@ DEFAULT_GARMIN_NAMES = {
     "kolarstwo w pomieszczeniu", "indoor cycling", "kolarstwo", "cycling", "jazda na rowerze",
     "jazda na rowerze treningowym", "jazda na rowerze stacjonarnym", "indoor bike", "indoor ride",
     "kolarstwo szosowe", "road cycling", "jazda wirtualna", "virtual ride", "virtual cycling",
-    "kolarstwo wirtualne", "rower", "ride", "bike",
+    "kolarstwo wirtualne", "wirtualna jazda na rowerze", "rower", "ride", "bike",
 }
 
 
@@ -258,7 +259,7 @@ def build_groups(entries: list[Entry], acts: list[GarminAct], date_from: date, d
         for a in g.acts:
             a.ours = a.id in our_ids or a.id in merged or _signed_by_us(a, g.rides, serial)
         for a in g.acts:
-            if a.id in merged or (not a.ours and _has_watch_data(a, g)):
+            if a.id in merged or (not a.ours and _has_watch_data(a, g, serial)):
                 a.ours = True
                 g.merged.add(a.id)
             (g.ours if a.ours else g.old if is_cycling(a.type_key) else g.other).append(a)
@@ -282,10 +283,23 @@ def build_groups(entries: list[Entry], acts: list[GarminAct], date_from: date, d
     return groups
 
 
+def joined_serial(serial: int) -> int:
+    """Numer seryjny jazd z danymi z zegarka: sąsiedni do tego z Ustawień. Taka jazda ma tę samą datę utworzenia pliku co jej wersja
+    bez tych danych, która podczas wysyłki jest jeszcze w Garminie, więc z tym samym numerem mogłaby zostać uznana za duplikat.
+    Po tym numerze poznajemy też jazdy połączone, których nie ma w dzienniku."""
+    return serial + 1 if serial < 0xFFFFFFFE else serial - 1
+
+
+def merged_serial(serial: int) -> int:
+    """Numer seryjny scalonych treningów (merge_send.py): inny niż pojedynczych jazd i niż jazd z danymi z zegarka, bo scalony plik ma
+    prawie tę samą datę utworzenia co pierwsza z nich, a Garmin odrzuca drugi plik z tą samą datą i numerem."""
+    return serial + 2 if serial < 0xFFFFFFFD else serial - 2
+
+
 def _signed_by_us(a: GarminAct, rides: list[Entry], serial: int | None) -> bool:
     """Aktywność spoza historii ma numer seryjny z Ustawień. Domyślnego numeru nie ma żadne urządzenie, ale ktoś mógł wpisać
     numer swojego zegarka — wtedy naszą poznajemy po tym, że zaczyna się i kończy razem z plikiem (scalona: z plikami)."""
-    if serial is None or a.device_id != serial:
+    if serial is None or a.device_id not in (serial, merged_serial(serial)):
         return False
     spans = [ride_span(e) for e in rides]
     return serial == DEFAULT_SERIAL or (any(abs(a.start - s) <= SAME_START_S for s, _ in spans)
@@ -307,11 +321,14 @@ def _is_watch(a: GarminAct, rides: list[Entry]) -> bool:
     return (not a.ours and is_cycling(a.type_key) and a.manufacturer.upper() == "GARMIN" and not _from_file(a, rides))
 
 
-def _has_watch_data(a: GarminAct, g: Group) -> bool:
-    """Jazda połączona z nagraniem zegarka, której nie ma w dzienniku (np. wgrana ręcznie): plik jazdy z numerem zegarka.
+def _has_watch_data(a: GarminAct, g: Group, serial: int | None) -> bool:
+    """Jazda połączona z nagraniem zegarka, której nie ma w dzienniku (np. przerwana podmiana albo jazda wgrana ręcznie): plik jazdy
+    z numerem joined_serial, a w wersji do 1.1 z numerem zegarka.
     Bez tego uznalibyśmy ją za nagranie z zegarka i usunęli. Gdy nagranie nadal jest w Garminie, numery muszą się zgadzać."""
     if not a.device_id or a.manufacturer.upper() != "GARMIN" or not _from_file(a, g.rides):
         return False
+    if serial is not None and a.device_id == joined_serial(serial):
+        return True
     watches = [b for b in g.acts if _is_watch(b, g.rides)]
     return not watches or any(b.device_id == a.device_id for b in watches)
 
@@ -489,6 +506,7 @@ class RunConfig:
     product: int
     serial: int
     mode: str = "import"
+    ftp: Callable[[Entry], int] = lambda e: 0     # FTP dla jazdy — do TSS i IF (0 — bez nich)
     watch_effect: bool = False    # przy danych z zegarka: efekt treningowy i obciążenie też z niego (inaczej liczy Garmin)
 
 
@@ -529,7 +547,7 @@ def backup_path(backup_dir: Path, a: GarminAct) -> Path:
 def prepare_file(e: Entry, cfg: RunConfig) -> tuple[Path, float, list[str]]:
     """Jeden plik Zwifta z podpisem Garmina. Zwraca ścieżkę, start i uwagi."""
     data = e.path.read_bytes()
-    sig = rewrite_signature(data, product=cfg.product, serial=cfg.serial)
+    sig, _ = sign_ride(data, cfg.product, cfg.serial, cfg.ftp(e))
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     out = cfg.output_dir / f"{e.out_stem}_garmin.fit"
     out.write_bytes(sig.data)
@@ -539,7 +557,7 @@ def prepare_file(e: Entry, cfg: RunConfig) -> tuple[Path, float, list[str]]:
 
 def prepare_with_watch(e: Entry, a: GarminAct, g: Group, cfg: RunConfig,
                        log: Callable[[str], None]) -> tuple[Path, float, list[str]]:
-    """Plik jazdy połączony z nagraniem z zegarka (z jego kopii zapasowej); podpis zostaje z zegarka."""
+    """Plik jazdy połączony z nagraniem z zegarka (z jego kopii zapasowej), z podpisem Garmina jak w prepare_file."""
     notes = []
     effect = cfg.watch_effect
     saved = isinstance(a, SavedRecording)
@@ -551,17 +569,18 @@ def prepare_with_watch(e: Entry, a: GarminAct, g: Group, cfg: RunConfig,
             notes.append(tr("nagranie z zegarka obejmuje więcej niż tę jazdę — efekt treningowy i obciążenie policzy Garmin"))
     try:
         p = a.backup if saved else backup_path(cfg.backup_dir, a)
-        res = merge_watch(fit_from_backup(p.read_bytes()), e.path.read_bytes(), effect)
-        start = read_summary(res.data).start
+        res = merge_watch(fit_from_backup(p.read_bytes()), e.path.read_bytes(), effect, cfg.ftp(e))
+        sig = rewrite_signature(res.data, cfg.product, joined_serial(cfg.serial))
+        start = read_summary(sig.data).start
     except FitError as ex:
         raise FitError(tr("nie udało się dołączyć danych z zegarka ({ex}) — stare aktywności zostają nietknięte. Żeby "
                           "podmienić jazdę bez tych danych, wyłącz „Dołącz dane z zegarka”.").format(ex=ex)) from ex
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     out = cfg.output_dir / f"{e.out_stem}_zegarek_garmin.fit"
-    out.write_bytes(res.data)
+    out.write_bytes(sig.data)
     log(tr("  {name}: dołączono dane z zegarka (z pliku jazdy uzupełniono {filled} s bez nagrania i {dropouts} s zaniku "
            "mocy)").format(name=e.path.name, filled=res.filled_s, dropouts=res.dropouts_s))
-    return out, start or ride_span(e)[0], notes + res.warnings
+    return out, start or ride_span(e)[0], notes + res.warnings + sig.warnings
 
 
 def titles_for(g: Group, feed_name: Callable[[Entry], str]) -> dict[str, str]:
@@ -572,7 +591,7 @@ def titles_for(g: Group, feed_name: Callable[[Entry], str]) -> dict[str, str]:
     return {**titles, **kept}
 
 
-def _backup(a: GarminAct, gw, cfg: RunConfig) -> Path:
+def backup_activity(a: GarminAct, gw, cfg: RunConfig) -> Path:
     """Kopia aktywności przed usunięciem (jeśli już jest i jest poprawna, nie pobiera jej drugi raz)."""
     p = backup_path(cfg.backup_dir, a)
     if not (p.exists() and valid_backup(p.read_bytes())):
@@ -613,7 +632,7 @@ def replace_group(g: Group, gw, journal: Journal, cfg: RunConfig, titles: dict[s
     cfg.backup_dir.mkdir(parents=True, exist_ok=True)
     for a in to_delete:
         step(tr("kopia zapasowa…"))
-        p = _backup(a, gw, cfg)
+        p = backup_activity(a, gw, cfg)
         # także kopia z przerwanej próby — bez wpisu w dzienniku nie dałoby się cofnąć podmiany
         journal.update(record, **{"plain_backups" if a.id in plain else "backups": [str(p)]})
         log(tr("  kopia: {name}").format(name=p.name))
@@ -678,5 +697,7 @@ def replace_group(g: Group, gw, journal: Journal, cfg: RunConfig, titles: dict[s
         except ActivityNotFound:
             log(tr("  aktywności {id} już nie ma w Garminie").format(id=a.id))
         journal.update(record, deleted=[a.id])
-    journal.update(record, state="done", new_ids=dict(new_ids))
+    # połączona wysłana przed przerwaniem bywa rozpoznana dopiero w analizie — bez wpisu wyglądałaby na jazdę bez danych z zegarka
+    joined = [i for i in new_ids.values() if i in g.merged]
+    journal.update(record, state="done", new_ids=dict(new_ids), **({"merged": joined} if joined else {}))
     return [new_ids[ride_key(e)] for e in g.rides if ride_key(e) in new_ids]

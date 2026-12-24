@@ -214,8 +214,7 @@ class SwitchWindow(ProgressMixin, tk.Toplevel):
                                                                                               "szacowany czas ok. "
                                                                                               "{max} min.").format(n_del=n_del, folder=s.activity_backup_dir, switch_pause_s=s.switch_pause_s, max=max(1, round((len(sel) * s.switch_pause_s + n_up * 15 + n_del * 5) / 60))))
         if n_watch:
-            msg += tr("\n\nDo {n} jazd zostaną dołączone dane z zegarka — taka aktywność ma podpis zegarka, a nie urządzenia z "
-                      "Ustawień. Efekt treningowy i obciążenie: {effect}.").format(n=n_watch, effect=self.var_effect.get())
+            msg += tr("\n\nDo {n} jazd zostaną dołączone dane z zegarka. Efekt treningowy i obciążenie: {effect}.").format(n=n_watch, effect=self.var_effect.get())
         n_again = sum(1 for g in sel if g.state == ADD_WATCH)
         if n_again:
             msg += tr("\n\nW tym jazdy podmienione wcześniej: {n}. Nowa wersja zastąpi obecną i zachowa jej nazwę, ale komentarze, "
