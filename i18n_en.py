@@ -145,8 +145,36 @@ EN: dict[str, str] = {
         "Already sent",
     "przetwarzanie…":
         "processing…",
-    "Treningi z {start:%d.%m.%Y} do scalenia w jeden ({n}):\n{lines}":
-        "Workouts from {start:%d.%m.%Y} to merge into one ({n}):\n{lines}",
+    "Treningi z {start:%d.%m.%Y} do scalenia w jeden:":
+        "Workouts from {start:%d.%m.%Y} to merge into one:",
+    "Wybrano: {n} z {n_all}":
+        "Selected: {n} of {n_all}",
+    "Wybierz co najmniej dwie jazdy.":
+        "Select at least two rides.",
+    "Po scaleniu":
+        "After merging",
+    "Czas jazdy":
+        "Moving time",
+    "Z przerwami":
+        "With breaks",
+    "Moc norm.":
+        "Norm. power",
+    "Wczytuję trasę…":
+        "Loading the route…",
+    "Brak trasy na mapie":
+        "No route on the map",
+    "nie udało się odczytać pliku jazdy":
+        "could not read the ride file",
+    "Trasa na mapie: {places}":
+        "Route on the map: {places}",
+    ". Mapa może połączyć te światy prostą kreską.":
+        ". The map may join these worlds with a straight line.",
+    "Bez trasy na mapie: {rides}. Te jazdy zaczęły się ponad {km} km od najdłuższej ({longest}), więc ich ślad GPS nie trafi do scalonego treningu. Dystans, czas, moc i tętno zostają.":
+        "No route on the map: {rides}. These rides started more than {km} km from the longest one ({longest}), so their GPS track will not be in the merged workout. Distance, time, power and heart rate are kept.",
+    "bez trasy GPS":
+        "no GPS route",
+    "nieznany świat":
+        "unknown world",
     "Nazwa scalonego treningu":
         "Name of the merged workout",
     "Usuń pojedyncze jazdy z Garmin Connect (jest ich tam: {n})":
@@ -157,6 +185,10 @@ EN: dict[str, str] = {
         "Merge and send",
     "Scal i zapisz":
         "Merge and save",
+    "nie wysłano: jest już inny scalony trening":
+        "not sent: another merged workout is already there",
+    "W Garmin Connect jest już trening „{name}” ({start:%H:%M}), scalony z innego zestawu tych jazd. Usuń go tam (a także na Stravie, jeśli się na niej pojawił) i scal jazdy jeszcze raz.":
+        "Garmin Connect already has the workout “{name}” ({start:%H:%M}), merged from a different set of these rides. Delete it there (and on Strava, if it got there) and merge the rides again.",
     "Garmin odrzucił scalony plik":
         "Garmin rejected the merged file",
     "{ex}\n\nPojedyncze jazdy zostają w Garmin Connect bez zmian.":

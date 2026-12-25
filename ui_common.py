@@ -23,6 +23,14 @@ STATE_TEXT = {
 _PL = str.maketrans({p: b + c for p, b, c in zip("ąćęłńóśźż", "acelnoszz", "\uffff" * 7 + "\ufffe\uffff")})
 
 
+def fmt_duration(sec: float | None) -> str:
+    if not sec:
+        return ""
+    h, rest = divmod(int(sec), 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}"
+
+
 def text_key(text: str) -> str | None:
     """Klucz sortowania tekstu: bez wielkości liter, po polsku; pusty tekst → None (na końcu)."""
     return text.strip().casefold().translate(_PL) or None

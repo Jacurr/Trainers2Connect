@@ -41,6 +41,10 @@ class MergedRejected(GarminError):
     """Garmin uznał scalony plik za duplikat, a scalonego treningu tam nie ma."""
 
 
+class OtherMerged(MergedRejected):
+    """W Garminie jest scalony trening z innego zestawu tych jazd — drugi policzyłby je podwójnie."""
+
+
 @dataclass
 class MergedSent:
     id: int | None                     # None — wysłano, ale Garmin jeszcze go nie pokazuje
@@ -79,18 +83,22 @@ def singles(acts: list[GarminAct], rides: list[Entry], serial: int, ours: set[in
 
 def send_merged(path: Path, span: tuple[float, float], rides: list[Entry], gw, cfg: RunConfig, title: str, remove: bool,
                 ours: set[int], with_watch: set[int], log: Callable[[str], None], step: Callable[[str], None] = lambda s: None,
-                wait: Callable[[float], None] | None = None) -> MergedSent:
+                wait: Callable[[float], None] | None = None, other: set[int] | frozenset[int] = frozenset()) -> MergedSent:
     """Wysyła scalony trening i — gdy remove — usuwa pojedyncze jazdy. Można uruchomić ponownie po przerwaniu: scalonego, który
     już jest w Garminie, nie wysyła drugi raz.
 
     span — początek i koniec scalonego treningu; ours, with_watch — ID aktywności wysłanych przez aplikację i tych z danymi
-    z zegarka; gw — GarminUploader (albo atrapa): list_activities, send, rename, download_original, delete."""
+    z zegarka; other — ID scalonych treningów z innego zestawu tych jazd (mogą mieć ten sam początek i koniec); gw — GarminUploader (albo atrapa): list_activities, send, rename, download_original, delete."""
     number = merged_serial(cfg.serial)
 
     def find(acts: list[GarminAct], aid: int | None = None) -> GarminAct | None:
         return next((a for a in acts if _same_span(a, span) and (a.id == aid if aid else a.device_id == number)), None)
 
     acts = _listed(gw, span)
+    if old := next((a for a in acts if a.id in other), None):
+        raise OtherMerged(tr("W Garmin Connect jest już trening „{name}” ({start:%H:%M}), scalony z innego zestawu tych jazd. Usuń go tam "
+                             "(a także na Stravie, jeśli się na niej pojawił) i scal jazdy jeszcze raz.").format(
+            name=old.name, start=datetime.fromtimestamp(old.start)))
     act = find(acts)
     res = MergedSent(act.id if act else None, already=act is not None)
     if act is None:

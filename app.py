@@ -34,7 +34,8 @@ from garmin_upload import (
 )
 import background
 import strava_merge
-from merge_send import MergedRejected, send_merged, strava_shift
+from merge_preview import MergeRide
+from merge_send import MergedRejected, OtherMerged, send_merged, strava_shift
 from power_stats import sign_ride, valid_ftp
 from library import (FEED_WAIT_S, Entry, History, Names, SummaryCache, auto_candidates, cleanup_candidates,
                      match_feed, scan_folder, scan_folders)
@@ -51,7 +52,7 @@ from names_window import NamesWindow
 from switch_window import SwitchWindow
 from undo import ALREADY, CHANGED, MISSING, RESTORED, revert_name, saved_recordings, undo_switch
 from undo_window import UndoNamesWindow, UndoSwitchWindow
-from ui_common import PAD, RENAME_PAUSE_S, STATE_TEXT, ColumnSorter, DayLines, parse_day, text_key
+from ui_common import PAD, RENAME_PAUSE_S, STATE_TEXT, ColumnSorter, DayLines, fmt_duration, parse_day, text_key
 import mywhoosh_login
 from mywhoosh_api import MyWhooshClient
 from feed_common import FeedBadCredentials, FeedError, FeedNeedsLogin
@@ -76,14 +77,6 @@ FEED_RECENT_DAYS = 30        # feed Zwifta na bieżąco: tylko pliki z ostatnich
 OTHER_FEED_PAUSE_S = 15 * 60  # MyWhoosh w tle: nie częściej niż co tyle sekund
 FTP_PAUSE_S = 3600           # FTP z profilu przed wysyłką: nie częściej niż co tyle sekund
 RANGE_DAYS = 30              # okres po otwarciu: lista oraz okna „Nazwy ze Stravy…” i „Podmiana aktywności…”
-
-
-def fmt_duration(sec: float | None) -> str:
-    if not sec:
-        return ""
-    h, rest = divmod(int(sec), 3600)
-    m, s = divmod(rest, 60)
-    return f"{h}:{m:02d}:{s:02d}"
 
 
 class Every:
@@ -2010,17 +2003,16 @@ class App(tk.Tk):
             return
         entries = [self.entries[k] for k in keys]
         send = self.var_send.get()
-        longest = max(entries, key=lambda e: e.summary.timer_s or e.summary.elapsed_s or 0)
-        lines = "\n".join(f"• {e.start:%H:%M}  {self.names.get(e)}  ({fmt_duration(e.summary.elapsed_s)})"
-                          for e in entries)
-        dlg = MergeDialog(self, tr("Treningi z {start:%d.%m.%Y} do scalenia w jeden ({n}):\n{lines}").format(
-            n=len(entries), start=entries[0].start, lines=lines), self.names.get(longest), send,
-            sum(self._single_in_garmin(e) for e in entries), self.strava.logged_in or self.strava.has_saved_tokens(),
-            self.strava.can_write)
+        rides = [MergeRide(self.names.get(e), f"{e.start:%H:%M}", fmt_duration(e.summary.elapsed_s), e.summary.place(),
+                           e.summary.timer_s or e.summary.elapsed_s or 0, self._single_in_garmin(e),
+                           None if e.summary.lat is None or e.summary.lon is None else (e.summary.lat, e.summary.lon),
+                           e.path, self.settings.ftp_for(self._source_of(e))) for e in entries]
+        dlg = MergeDialog(self, tr("Treningi z {start:%d.%m.%Y} do scalenia w jeden:").format(start=entries[0].start),
+                          rides, send, self.strava.logged_in or self.strava.has_saved_tokens(), self.strava.can_write)
         if dlg.result is None:
             return
-        name, remove, texts = dlg.result
-        self.run_bg(self._merge_worker, entries, name, send, remove, texts)
+        chosen, name, remove, texts = dlg.result
+        self.run_bg(self._merge_worker, [entries[i] for i in chosen], name, send, remove, texts)
 
     def _single_in_garmin(self, e: Entry) -> bool:
         """Jazda jest w Garmin Connect jako osobna aktywność (a nie w scalonym treningu)."""
@@ -2100,15 +2092,17 @@ class App(tk.Tk):
             args = (out_path, span, entries, self.uploader,
                     RunConfig(out_dir, s.activity_backup_dir, s.product, s.serial, s.garmin_mode), name, remove,
                     journal.our_ids() | set(our_rides_from_history(self.history.data)), journal.merged_ids(), self.log, status_all)
+            other = {aid for info in self.history.other_merged(entries) if (aid := activity_id_from(info))}
             try:
                 try:
-                    sent = send_merged(*args)
+                    sent = send_merged(*args, other=other)
                 except GarminNeedsLogin:
                     if not self._ensure_garmin():
                         raise
-                    sent = send_merged(*args)
+                    sent = send_merged(*args, other=other)
             except MergedRejected as ex:
-                not_sent("failed", str(ex), tr("Garmin odrzucił scalony plik"), "error")
+                not_sent("failed", str(ex), tr("nie wysłano: jest już inny scalony trening") if isinstance(ex, OtherMerged)
+                         else tr("Garmin odrzucił scalony plik"), "error")
                 self.log(f"{name}: {ex}")
                 tell(tr("{ex}\n\nPojedyncze jazdy zostają w Garmin Connect bez zmian.").format(ex=ex))
                 return

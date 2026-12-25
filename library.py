@@ -296,6 +296,16 @@ class History:
         """Czeka na wysyłkę: ani nie wysłana, ani nie zostawiona zegarkowi (cofnięta podmiana)."""
         return (self.get(e) or {}).get("status") not in (*self.DONE, self.UNDONE)
 
+    def other_merged(self, rides: list[Entry]) -> set[str]:
+        """Linki scalonych treningów, w których są te jazdy, ale powstałych z innego ich zestawu (np. wcześniej scalono pięć,
+        a teraz trzy z nich)."""
+        chosen = {id(rec) for e in rides if (rec := self.get(e))}
+        merged: dict[str, set[int]] = {}
+        for rec in self.data.values():
+            if rec.get("status") == "merged" and rec.get("info"):
+                merged.setdefault(rec["info"], set()).add(id(rec))
+        return {info for info, recs in merged.items() if recs & chosen and (recs != chosen or len(chosen) != len(rides))}
+
     def mark(self, e: Entry, status: str, info: str = "") -> None:
         with self.lock:
             name = e.path.name.lower()

@@ -415,6 +415,14 @@ class FitSummary:
     def world(self) -> str:
         return zwift_world(self.lat, self.lon)
 
+    def place(self) -> str:
+        """Gdzie była jazda, do pokazania w oknie: świat Zwifta albo nazwa innej platformy."""
+        if self.manufacturer in OTHER_PLATFORMS:       # ich trasy bywają w miejscach światów Zwifta (Londyn, Paryż…)
+            return OTHER_PLATFORMS[self.manufacturer]
+        if self.lat is None or self.lon is None:
+            return tr("bez trasy GPS")
+        return tr(self.world) if self.world else tr("nieznany świat")
+
     def default_name(self) -> str:
         kind = tr("trening") if self.workout else tr("jazda")
         if self.manufacturer in OTHER_PLATFORMS:       # ich trasy bywają w miejscach światów Zwifta (Londyn, Paryż…)

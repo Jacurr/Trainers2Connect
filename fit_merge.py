@@ -155,11 +155,29 @@ def _first_position(msgs: list[Msg]) -> tuple[float, float] | None:
     return None
 
 
+def ride_track(data: bytes) -> list[tuple[float, float]]:
+    """Trasa jazdy: kolejne pozycje w stopniach."""
+    out = []
+    for m in _parse(data)[0]:
+        if m.d.global_num == MESG_RECORD:
+            lat, lon = m.get(REC_LAT), m.get(REC_LON)
+            if lat is not None and lon is not None and (lat, lon) != (0, 0):
+                out.append((lat * SEMICIRCLE, lon * SEMICIRCLE))
+    return out
+
+
 def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
     import math
     la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 12742 * math.asin(min(1.0, math.sqrt(h)))
+
+
+def loses_route(rides: list[tuple[float, tuple[float, float] | None]]) -> list[bool]:
+    """Które ze scalanych jazd tracą trasę GPS: te, które zaczęły się dalej niż SAME_PLACE_KM od najdłuższej (w odległym
+    świecie Zwifta). rides — (czas jazdy, pierwsza pozycja albo None) w kolejności startu; z tego samego korzysta podgląd w oknie."""
+    ref = max(rides, key=lambda r: r[0])[1] if rides else None
+    return [bool(ref and pos and _km(ref, pos) > SAME_PLACE_KM) for _, pos in rides]
 
 
 def _end(msgs: list[Msg], session: Msg) -> int | None:
@@ -292,13 +310,8 @@ def merge_fit(datas: list[bytes], created_shift_s: int = 0) -> MergeResult:
             raise FitError(tr("treningi nakładają się w czasie — nie da się ich scalić"))
         gaps.append(b.start - a.end)
 
-    # jazdy dalej niż SAME_PLACE_KM od najdłuższej (w odległym świecie Zwifta) tracą GPS
     timers = [p.session.get(S_TIMER) or 0 for p in parts]
-    ref = _first_position(parts[max(range(len(parts)), key=lambda j: timers[j])].msgs)
-    strip = []
-    for part in parts:
-        pos = _first_position(part.msgs)
-        strip.append(bool(ref and pos and _km(ref, pos) > SAME_PLACE_KM))
+    strip = loses_route([(t, _first_position(p.msgs)) for t, p in zip(timers, parts)])
 
     w = _Writer()
     seen_meta: set[tuple] = set()

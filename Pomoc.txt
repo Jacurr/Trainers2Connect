@@ -248,8 +248,14 @@ Scalanie treningów z jednego dnia
 „Scal i przetwórz” łączy zaznaczone treningi z tego samego dnia (np. rozgrzewkę i wyścig) w jeden —
 do Garmin Connect trafia wtedy jedna aktywność. Przycisk pojawia się obok „Przetwórz zaznaczone”
 dopiero wtedy, gdy zaznaczysz co najmniej dwa treningi i wszystkie są z jednego dnia. Przed
-scaleniem aplikacja pyta o nazwę (domyślnie nazwa dłuższej jazdy).
+scaleniem aplikacja pyta o nazwę (domyślnie nazwa najdłuższej jazdy).
 
+  • Okno scalania pokazuje, w jakim świecie Zwifta była każda jazda. Odznacz te, których nie chcesz
+    łączyć, np. żeby scalić tylko jazdy z Watopii. Obok listy widać statystyki scalonego treningu (z
+    TSS, jeśli aplikacja zna FTP), szkic trasy i jazdy, które ją stracą. Zielona kropka to start,
+    czerwona to koniec, a linia przerywana łączy kolejne jazdy. Odznaczone zostają bez zmian i nadal
+    są zaznaczone na liście. Jeśli scalony trening z innym zestawem tych jazd jest już w Garmin
+    Connect, najpierw go tam usuń.
   • Dane wszystkich jazd trafiają na jedną oś czasu; przerwa między nimi jest zapisana jako pauza
     (jak stop/start na liczniku). Czas jazdy nie obejmuje przerwy, czas całkowity — obejmuje.
   • Dystans, czas jazdy, kalorie i przewyższenie się sumują; średnia moc, tętno i kadencja są ważone

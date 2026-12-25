@@ -273,6 +273,39 @@ class MergeWorkerTest(MergeCase):
         self.assertEqual([f.history.get(e)["status"] for e in self.rides], ["sent", "merged_saved", "merged_saved"])
         self.assertEqual(self.gw.calls, [])
 
+    def test_part_of_merged_rides_is_not_taken_for_the_old_workout(self):
+        """Scalone 1–3, a potem tylko 1 i 3: ten sam początek i koniec, ale inny trening."""
+        self.upload_singles()
+        f = self.app()
+        self.run_merge(f, True, True)
+        aid, = self.gw.acts
+        every, self.rides = self.rides, [self.rides[0], self.rides[2]]
+        self.run_merge(f, True, True)
+        self.assertEqual((set(self.gw.acts), len(self.gw.did("send")), len(f.told)), ({aid}, 1, 1))
+        self.assertEqual({f.history.get(e)["info"] for e in every}, {ACTIVITY_URL.format(aid)})      # historia bez zmian
+        self.gw.delete(aid)                                   # użytkownik usunął tamten
+        self.run_merge(f, True, True)
+        new, = self.gw.acts
+        self.assertNotEqual(new, aid)
+        self.assertEqual([f.history.get(e)["info"] for e in every], [ACTIVITY_URL.format(i) for i in (new, aid, new)])
+
+    def test_rides_between_merged_ones_can_be_merged_too(self):
+        """Jazdy 1 i 4 (np. z Watopii) scalone osobno, a 2 i 3 (z Londynu), które były pomiędzy nimi, też osobno."""
+        p = self.acts / "r3.fit"
+        p.write_bytes(fit(600, start=START + 2100, created=START + 2040, serial=SERIAL))
+        every = [*self.rides, Entry(p, 1, time.time(), read_summary(p.read_bytes()))]
+        f = self.app()
+        f.entries = {e.key: e for e in every}
+        for self.rides in ([every[0], every[3]], every[1:3]):
+            self.run_merge(f, True, True)
+        self.assertEqual((len(self.gw.acts), f.told), (2, []), f.logs)
+
+    def test_same_rides_again_are_not_sent_twice(self):
+        f = self.app()
+        for _ in range(2):
+            self.run_merge(f, True, True)
+        self.assertEqual((len(self.gw.did("send")), f.told), (1, []))
+
     def test_watch_ride_from_journal_stays(self):
         old, f = self.upload_singles(), self.app()
         f.journal.update("r0.fit", merged=[old[0]], new_ids={"r0.fit": old[0]})

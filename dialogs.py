@@ -21,6 +21,7 @@ import devices
 import i18n
 import settings as cfg
 import theme
+from merge_preview import Merged, MergeRide, Preview, on_map, project, route_preview, stats_rows
 from power_stats import FTP_MAX, FTP_MIN, valid_ftp
 from strava_api import SETTINGS_URL as STRAVA_SETTINGS_URL
 from zwift_feed import FEED_MAX_DAYS
@@ -189,31 +190,53 @@ class StravaAppDialog(Dialog):
 
 
 class MergeDialog(Dialog):
-    """Scalanie treningów: nazwa, usunięcie pojedynczych jazd z Garmin Connect i przeniesienie nazwy i opisów
-    na Stravę. strava_connected, strava_can_write — czy aplikacja jest połączona ze Stravą i ma zgodę na zmiany.
-    result: (nazwa, usuń pojedyncze, przenieś opisy) albo None po anulowaniu."""
+    """Scalanie treningów. Po lewej wybór jazd (każda ze swoim światem), nazwa, usunięcie pojedynczych jazd z Garmin Connect i
+    przeniesienie nazwy i opisów na Stravę, po prawej wynik: statystyki i trasa. strava_connected, strava_can_write — czy aplikacja jest połączona ze Stravą i ma zgodę na zmiany.
+    result: (numery wybranych jazd, nazwa, usuń pojedyncze, przenieś opisy) albo None po anulowaniu."""
 
-    def __init__(self, parent: App, text: str, name: str, send: bool, in_garmin: int, strava_connected: bool = False,
+    NAME_CHARS = 48       # dłuższe nazwy na liście są ucinane
+    POLL_MS = 60          # co ile sprawdzać, czy podgląd jest już policzony
+    COLORS = ("#3b9eff", "#ff8a3d", "#35b36a", "#c868dc", "#cf9b00", "#ff5c7a", "#1fb0b0", "#9583f5")    # trasy kolejnych jazd
+
+    def __init__(self, parent: App, text: str, rides: list[MergeRide], send: bool, strava_connected: bool = False,
                  strava_can_write: bool = False) -> None:
         super().__init__(parent, tr("Scal i przetwórz"))
         self.result = None
-        self.default_name = name
+        self.rides = rides
+        self.default_name = ""
         sc = self.sc
         wrap = int(480 * sc)
+        in_garmin = sum(r.in_garmin for r in rides)
+        self.var_rides = [tk.BooleanVar(self, value=True) for _ in rides]
+        self.chk_remove: ttk.Checkbutton | None = None
         self.var_remove = tk.BooleanVar(self, value=send and in_garmin > 0)
         self.var_texts = tk.BooleanVar(self, value=send and strava_connected and strava_can_write)
-        frm = ttk.Frame(self, padding=int(18 * sc))
-        frm.pack(fill="both")
+        body = ttk.Frame(self, padding=int(18 * sc))
+        body.pack(fill="both")
+        body.rowconfigure(0, weight=1)
+        frm = ttk.Frame(body)
+        frm.grid(row=0, column=0, sticky="nw")
         ttk.Label(frm, text=text, wraplength=wrap, justify="left").pack(anchor="w")
+        lst = ttk.Frame(frm)
+        lst.pack(fill="x", pady=(int(4 * sc), 0))
+        lst.columnconfigure(0, weight=1)
+        self.dots: list[ttk.Label] = []       # kolor trasy danej jazdy na mapce
+        for i, (r, var) in enumerate(zip(rides, self.var_rides)):
+            name = r.name if len(r.name) <= self.NAME_CHARS else r.name[:self.NAME_CHARS - 1].rstrip() + "…"
+            ttk.Checkbutton(lst, text=f"{r.start}  {name}  ({r.duration})", variable=var,
+                            command=self._on_rides).grid(row=i, column=0, sticky="w")
+            self.dots.append(ttk.Label(lst))
+            self.dots[-1].grid(row=i, column=1, padx=(int(20 * sc), int(6 * sc)))
+            ttk.Label(lst, text=r.place).grid(row=i, column=2, sticky="w")
+        self.lbl_count = ttk.Label(frm, style="Muted.TLabel")
+        self.lbl_count.pack(anchor="w", pady=(int(4 * sc), 0))
         ttk.Label(frm, text=tr("Nazwa scalonego treningu"), style="Muted.TLabel").pack(anchor="w", pady=(int(12 * sc), 2))
         self.e_name = ttk.Entry(frm, width=52)
-        self.e_name.insert(0, name)
-        self.e_name.select_range(0, "end")
         self.e_name.pack(anchor="w", fill="x")
         hint = {"style": "Muted.TLabel", "wraplength": wrap - int(26 * sc), "justify": "left"}
         if send and in_garmin:
-            ttk.Checkbutton(frm, text=tr("Usuń pojedyncze jazdy z Garmin Connect (jest ich tam: {n})").format(n=in_garmin),
-                            variable=self.var_remove).pack(anchor="w", pady=(int(14 * sc), 0))
+            self.chk_remove = ttk.Checkbutton(frm, variable=self.var_remove)
+            self.chk_remove.pack(anchor="w", pady=(int(14 * sc), 0))
             ttk.Label(frm, text=tr("Dopiero wtedy, gdy scalony trening będzie już w Garmin Connect. Wcześniej aplikacja zapisze ich "
                                    "kopie. Jeśli zostaną, dystans, TSS i obciążenie policzą się podwójnie."), **hint).pack(
                 anchor="w", padx=(int(26 * sc), 0))
@@ -227,18 +250,142 @@ class MergeDialog(Dialog):
             elif not strava_can_write:
                 info += tr(" Za pierwszym razem Strava poprosi w przeglądarce o zgodę na zmianę aktywności.")
             ttk.Label(frm, text=info, **hint).pack(anchor="w", padx=(int(26 * sc), 0))
-        btns = ttk.Frame(frm)
-        btns.pack(anchor="e", pady=(int(16 * sc), 0))
+        self._build_result(body)
+        btns = ttk.Frame(body)
+        btns.grid(row=1, column=0, columnspan=2, sticky="e", pady=(int(16 * sc), 0))
         ttk.Button(btns, text=tr("Anuluj"), command=self.destroy).pack(side="right")
-        ttk.Button(btns, text=tr("Scal i wyślij") if send else tr("Scal i zapisz"), style="Accent.TButton",
-                   command=self._ok).pack(side="right", padx=8)
+        self.btn_ok = ttk.Button(btns, text=tr("Scal i wyślij") if send else tr("Scal i zapisz"), style="Accent.TButton",
+                                 command=self._ok)
+        self.btn_ok.pack(side="right", padx=8)
         self.bind("<Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
+        self.tracks: list | None = None
+        self.preview = Preview(rides)
+        self._poll_id = self.after(self.POLL_MS, self._poll)
+        self._on_rides()
+        self.e_name.select_range(0, "end")
         self.e_name.focus_set()
         self.show()
 
+    def _build_result(self, body: ttk.Frame) -> None:
+        """Prawa strona okna: statystyki scalonego treningu, mapka i opis trasy."""
+        sc = self.sc
+        wrap = int(400 * sc)
+        res = ttk.Frame(body)
+        res.grid(row=0, column=1, sticky="nsew", padx=(int(28 * sc), 0))
+        res.columnconfigure(0, weight=1)
+        res.rowconfigure(3, weight=1)
+        ttk.Label(res, text=tr("Po scaleniu"), style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        grid = ttk.Frame(res)
+        grid.grid(row=1, column=0, sticky="ew", pady=(int(4 * sc), 0))
+        self.stats: list[ttk.Label] = []
+        for i, (label, value) in enumerate(stats_rows(None)):
+            cell = ttk.Frame(grid)
+            cell.grid(row=i // 3, column=i % 3, sticky="w", pady=(int(4 * sc), 0))
+            grid.columnconfigure(i % 3, weight=1, uniform="stat")
+            ttk.Label(cell, text=label, style="Muted.TLabel").pack(anchor="w")
+            self.stats.append(ttk.Label(cell, text=value, style="Section.TLabel"))
+            self.stats[-1].pack(anchor="w")
+        self.lbl_error = ttk.Label(res, style="Error.TLabel", wraplength=wrap, justify="left")
+        self.lbl_error.grid(row=2, column=0, sticky="w")
+        self.map = tk.Canvas(res, width=wrap, height=int(230 * sc), background=theme.SURFACE, highlightthickness=1,
+                             highlightbackground=theme.TRACK)
+        self.map.grid(row=3, column=0, sticky="nsew", pady=(int(10 * sc), int(6 * sc)))
+        self.map.bind("<Configure>", lambda e: self._draw_map())
+        self.lbl_route = ttk.Label(res, wraplength=wrap, justify="left")
+        self.lbl_route.grid(row=4, column=0, sticky="w")
+        self.lbl_lost = ttk.Label(res, style="Muted.TLabel", wraplength=wrap, justify="left")
+        self.lbl_lost.grid(row=5, column=0, sticky="w")
+
+    def destroy(self) -> None:
+        if getattr(self, "preview", None):
+            self.preview.close()
+            self.after_cancel(self._poll_id)
+            self.preview = None
+        super().destroy()
+
+    def _poll(self) -> None:
+        """Odbiera gotowe wyniki z wątku podglądu."""
+        while not self.preview.out.empty():
+            kind, *rest = self.preview.out.get()
+            if kind == "tracks":
+                self.tracks, = rest
+                self._draw_map()
+            elif rest[0] == tuple(self._chosen()):         # wynik dawnego wyboru już nie obowiązuje
+                self._show_stats(rest[1])
+        self._poll_id = self.after(self.POLL_MS, self._poll)
+
+    def _show_stats(self, m: Merged | None) -> None:
+        for lbl, (_, value) in zip(self.stats, stats_rows(m)):
+            lbl.configure(text=value)
+        self.lbl_error.configure(text=m.error if m else "")
+        if m and m.error:                 # scalanie skończyłoby się tym samym błędem
+            self.btn_ok.configure(state="disabled")
+
+    def _draw_map(self) -> None:
+        """Trasy wybranych jazd w kolorach z listy; linia przerywana łączy kolejne jazdy, tak jak zrobi to mapa w serwisie."""
+        c, sc = self.map, self.sc
+        c.delete("all")
+        w, h = max(c.winfo_width(), c.winfo_reqwidth()), max(c.winfo_height(), c.winfo_reqheight())
+        shown = self._shown()
+        if self.tracks is None or not shown:
+            c.create_text(w // 2, h // 2, fill=theme.MUTED, font=(theme.FONT, 10),
+                          text=tr("Brak trasy na mapie") if not shown else tr("Wczytuję trasę…"))
+            return
+        lines = project([self.tracks[i] for i in shown], w, h, int(18 * sc))
+        drawn = [(i, px) for i, px in zip(shown, lines) if px]
+        for (_, a), (_, b) in zip(drawn, drawn[1:]):
+            c.create_line(*a[-1], *b[0], fill=theme.MUTED, dash=(4, 4))
+        for i, px in drawn:
+            if len(px) > 1:
+                c.create_line(px, fill=self.COLORS[i % len(self.COLORS)], width=max(2, round(2 * sc)), joinstyle="round")
+        r = round(4 * sc)
+        for (x, y), color in ((drawn[0][1][0], theme.GREEN), (drawn[-1][1][-1], theme.RED)) if drawn else ():
+            c.create_oval(x - r, y - r, x + r, y + r, fill=color, outline=theme.SURFACE)
+
+    def _shown(self) -> list[int]:
+        """Numery wybranych jazd, które będą miały trasę na mapie."""
+        chosen = self._chosen()
+        if len(chosen) < 2:
+            return []
+        return [i for i, there in zip(chosen, on_map([self.rides[i] for i in chosen])) if there]
+
+    def _chosen(self) -> list[int]:
+        return [i for i, var in enumerate(self.var_rides) if var.get()]
+
+    def _on_rides(self) -> None:
+        """Zmiana wyboru: nazwa najdłuższej z wybranych jazd (chyba że wpisano własną), wynik scalenia, liczniki i przycisk."""
+        chosen = [self.rides[i] for i in self._chosen()]
+        if chosen and self.e_name.get().strip() in ("", self.default_name):
+            self.default_name = max(chosen, key=lambda r: r.length_s).name
+            self.e_name.delete(0, "end")
+            self.e_name.insert(0, self.default_name)
+        enough = len(chosen) >= 2
+        self.lbl_count.configure(text=tr("Wybrano: {n} z {n_all}").format(n=len(chosen), n_all=len(self.rides)) if enough
+                                 else tr("Wybierz co najmniej dwie jazdy."))
+        self.btn_ok.configure(state="normal" if enough else "disabled")
+        route, lost = route_preview(chosen) if enough else ("", "")
+        self.lbl_route.configure(text=route)
+        self.lbl_lost.configure(text=lost)
+        shown = self._shown()
+        for i, dot in enumerate(self.dots):
+            dot.configure(text="⬤" if i in shown else "◯", font=(theme.FONT, 7),
+                          foreground=self.COLORS[i % len(self.COLORS)] if i in shown else theme.MUTED)
+        self._show_stats(None if enough else Merged())
+        if enough:
+            self.preview.ask(tuple(self._chosen()))
+        self._draw_map()
+        if self.chk_remove:
+            n = sum(r.in_garmin for r in chosen)
+            self.chk_remove.configure(text=tr("Usuń pojedyncze jazdy z Garmin Connect (jest ich tam: {n})").format(n=n),
+                                      state="normal" if n else "disabled")
+
     def _ok(self) -> None:
-        self.result = (self.e_name.get().strip() or self.default_name, self.var_remove.get(), self.var_texts.get())
+        chosen = self._chosen()
+        if str(self.btn_ok.cget("state")) == "disabled":           # Enter działa także przy wyłączonym przycisku
+            return
+        remove = self.var_remove.get() and any(self.rides[i].in_garmin for i in chosen)
+        self.result = (chosen, self.e_name.get().strip() or self.default_name, remove, self.var_texts.get())
         self.destroy()
 
 

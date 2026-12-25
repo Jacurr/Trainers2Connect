@@ -213,7 +213,11 @@ HELP_EN: list[tuple[str, list[str]]] = [
         "“Merge and process” combines the selected workouts from the same day (e.g. a warm-up and a race) "
         "into one — so a single activity goes to Garmin Connect. The button appears next to “Process "
         "selected” only when you select at least two workouts and all of them are from the same day. "
-        "Before merging, the app asks for a name (by default the name of the longer ride).",
+        "Before merging, the app asks for a name (by default the name of the longest ride).",
+        "• The merge window shows which Zwift world each ride was in. Untick the ones you don’t want to combine, e.g. to merge "
+        "only the rides from Watopia. Next to the list you can see the stats of the merged workout (with TSS if the app "
+        "knows your FTP), a sketch of the route and the rides that will lose theirs. The green dot is the start, the red one is the end, and a dashed line joins the rides. Unticked rides stay unchanged and remain selected in the list. If a workout merged from a "
+        "different set of these rides is already in Garmin Connect, delete it there first.",
         "• The data from all rides goes onto one timeline; the gap between them is recorded as a pause "
         "(like stop/start on a bike computer). Moving time excludes the gap, total time includes it.",
         "• Distance, moving time, calories and elevation gain are summed; average power, heart rate and "
