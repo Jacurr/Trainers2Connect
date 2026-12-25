@@ -363,25 +363,34 @@ class App(tk.Tk):
         self.tree = ttk.Treeview(mid, columns=COLUMNS, show="tree headings", selectmode="extended")
         self.tree.heading("#0", image=self.img_off, anchor="center", command=self.on_toggle_all)
         self.tree.column("#0", width=self.check_col_w, minwidth=self.check_col_w, stretch=False, anchor="center")
+        self.font_row = tkfont.Font(self, family=theme.FONT, size=10)
+        self.font_head = tkfont.Font(self, family=theme.FONT, size=10, weight="bold")
+
+        def tight(title: str, sample: str) -> int:
+            """Najmniejsza szerokość (bez skali), w której mieści się nagłówek ze strzałką sortowania i wartość."""
+            return int(max(self.font_head.measure(title + "  ▼"), self.font_row.measure(sample)) / sc) + 11
+
+        ascent, power, hr = tr("Wznios"), tr("Śr. moc"), tr("Śr. tętno")
+        narrow = {"ascent": tight(ascent, "8888 m"), "power": tight(power, "888 W"), "hr": tight(hr, "888")}
+        # wąskie kolumny oddają miejsce Statusowi (razem tyle, ile zajmowały z pełnymi nazwami)
+        status_w = max(175, 565 - sum(narrow.values()))
         for c, title, w, anchor, stretch in [
             ("name", tr("Nazwa"), 360, "w", False), ("dist", tr("Dystans"), 90, "e", False),
-            ("time", tr("Czas"), 80, "center", False), ("ascent", tr("Przewyższenie"), 140, "center", False),
-            ("power", tr("Średnia moc"), 120, "center", False), ("hr", tr("Średnie tętno"), 130, "center", False),
-            ("date", tr("Data"), 150, "center", False), ("status", tr("Status"), 175, "w", True),
+            ("time", tr("Czas"), 80, "center", False), ("ascent", ascent, narrow["ascent"], "center", False),
+            ("power", power, narrow["power"], "center", False), ("hr", hr, narrow["hr"], "center", False),
+            ("date", tr("Data"), 150, "center", False), ("status", tr("Status"), status_w, "w", True),
         ]:
             if c in ("name", "status"):           # nagłówki kolumn tekstowych przy lewej krawędzi
                 self.tree.heading(c, text=PAD + title, anchor="w")
             else:                                 # pozostałe nagłówki wyśrodkowane
                 self.tree.heading(c, text=title, anchor="center")
             self.tree.column(c, width=int(w * sc), anchor=anchor, stretch=stretch)
-        self.tree.column("status", minwidth=int(175 * sc))
+        self.tree.column("status", minwidth=int(status_w * sc))
         self.sorter = ColumnSorter(self.tree, self._sort_key)
         self.tree.tag_configure("done", foreground=theme.GREEN)
         self.tree.tag_configure("muted", foreground=theme.MUTED)
         self.tree.tag_configure("error", foreground=theme.RED)
         self.tree.tag_configure("alt", background=theme.ROW_ALT)   # co drugi wiersz odrobinę jaśniejszy
-        self.font_row = tkfont.Font(self, family=theme.FONT, size=10)
-        self.font_head = tkfont.Font(self, family=theme.FONT, size=10, weight="bold")
         sb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         sbx = ttk.Scrollbar(mid, orient="horizontal", command=self.tree.xview)
         def xset(first, last, sbx=sbx):     # poziomy pasek tylko, gdy kolumny się nie mieszczą
