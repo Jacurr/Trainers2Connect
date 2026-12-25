@@ -15,6 +15,7 @@ Trainers2Connect wysyła treningi ze Zwifta i MyWhoosh do Garmin Connect jako na
 - **Nazwy tras w scalonym treningu na Stravie.** Aplikacja może przenieść tam nazwę i opisy pojedynczych jazd, w których Zwift wpisuje trasę. Strava prosi wtedy o osobną zgodę na zmianę aktywności.
 - **Poprawny czas scalonych jazd z MyWhoosh** i z danymi z zegarka. Scalony trening miał za krótki czas całkowity i pauzę w złym miejscu, a aplikacja nie zauważała, że jazdy się nakładają.
 - **Trasy z sąsiednich światów Zwifta zostają razem po scaleniu**, np. z Watopii i Makuri Islands albo z Londynu i Paryża (do 350 km od startu najdłuższej jazdy). Wcześniej zostawała tylko jedna.
+- **Nowe okno scalania.** Przy każdej jeździe widać świat Zwifta, a kwadracikami wybierasz, które połączyć, np. tylko te z Watopii. Obok są statystyki scalonego treningu (z TSS), szkic trasy i lista jazd, które stracą ślad GPS.
 - **Kreska między dniami** na liście treningów, żeby od razu było widać, które są z tego samego dnia.
 
 Liczy się FTP z chwili wysyłki. Jazdy wysłane wcześniej się nie zmieniają.
@@ -81,6 +82,7 @@ Trainers2Connect uploads your Zwift and MyWhoosh workouts to Garmin Connect as i
 - **Route names in the merged workout on Strava.** The app can copy the name and the individual rides’ descriptions there, where Zwift puts the route. Strava then asks for a separate permission to change activities.
 - **Correct time of merged MyWhoosh rides** and rides with watch data. The merged workout had too short a total time and a pause in the wrong place, and the app did not notice overlapping rides.
 - **Routes from neighbouring Zwift worlds stay together after merging**, e.g. Watopia and Makuri Islands or London and Paris (within 350 km of the start of the longest ride). Previously only one was kept.
+- **New merge window.** It shows the Zwift world of each ride, and the checkboxes let you choose which ones to combine, e.g. only those from Watopia. Next to them are the stats of the merged workout (with TSS), a sketch of the route and a list of the rides that will lose their GPS track.
 - **A line between days** in the workout list, so you can see at once which ones are from the same day.
 
 The FTP at the time of upload counts. Rides uploaded earlier don’t change.
