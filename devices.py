@@ -1,6 +1,6 @@
 """Urządzenia Garmin do wyboru w podpisie pliku FIT.
 
-Numery produktów (garmin_product) z oficjalnego profilu Garmin FIT SDK 21.223.
+Numery produktów (garmin_product) z oficjalnego profilu Garmin FIT SDK 21.225.
 """
 
 from __future__ import annotations
@@ -32,6 +32,13 @@ DEVICES: list[tuple[str, str, int]] = [
     ("Licznik", "Edge 130 Plus", 3558),
     ("Licznik", "Edge MTB", 4655),
     ("Licznik", "Edge Explore 2", 4169),
+    ("Zegarek", "fēnix 9 Pro Solar 51 mm", 4956),
+    ("Zegarek", "fēnix 9 Pro Solar 47 mm", 4955),
+    ("Zegarek", "fēnix 9 Pro 51 mm", 4954),
+    ("Zegarek", "fēnix 9 Pro 47 mm", 4953),
+    ("Zegarek", "fēnix 9 Pro 43 mm", 4952),
+    ("Zegarek", "fēnix 9", 5134),
+    ("Zegarek", "fēnix 9 43 mm", 5133),
     ("Zegarek", "fēnix 8 Pro", 4631),
     ("Zegarek", "fēnix 8", 4536),
     ("Zegarek", "fēnix 7X Pro Solar", 4376),
@@ -40,10 +47,16 @@ DEVICES: list[tuple[str, str, int]] = [
     ("Zegarek", "fēnix 7", 3906),
     ("Zegarek", "epix Pro (gen 2) 51 mm", 4314),
     ("Zegarek", "epix (gen 2)", 3943),
+    ("Zegarek", "Enduro 4", 5169),
     ("Zegarek", "Enduro 3", 4575),
+    ("Zegarek", "Enduro 2", 4341),
+    ("Zegarek", "Enduro", 3638),
     ("Zegarek", "Forerunner 970", 4565),
     ("Zegarek", "Forerunner 965", 4315),
     ("Zegarek", "Forerunner 955", 4024),
+    ("Zegarek", "Forerunner 945 LTE", 3652),
+    ("Zegarek", "Forerunner 945", 3113),
+    ("Zegarek", "Forerunner 935", 2691),
     ("Zegarek", "Forerunner 570", 4570),
     ("Zegarek", "Forerunner 265", 4257),
     ("Zegarek", "Forerunner 255", 3992),

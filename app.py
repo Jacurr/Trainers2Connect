@@ -58,7 +58,7 @@ from mywhoosh_api import MyWhooshClient
 from feed_common import FeedBadCredentials, FeedError, FeedNeedsLogin
 from i18n import tr
 
-__version__ = "1.2"
+__version__ = "1.3"
 COFFEE_URL = "https://buycoffee.to/jacur"
 # w .exe pliki leżą w sys._MEIPASS, w wersji źródłowej obok app.py
 _BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
