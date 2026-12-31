@@ -39,12 +39,12 @@ EN: dict[str, str] = {
         "Distance",
     "Czas":
         "Time",
-    "Przewyższenie":
+    "Wznios":
         "Elevation",
-    "Średnia moc":
+    "Śr. moc":
         "Avg power",
-    "Średnie tętno":
-        "Avg heart rate",
+    "Śr. tętno":
+        "Avg HR",
     "Data":
         "Date",
     "Status":
